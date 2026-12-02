@@ -19,6 +19,7 @@ Other commands:
 | --- | --- |
 | `npm test` | Headless tests for the simulation |
 | `npm run sim -- --days 30 --seed 7` | Run the town without graphics and print a daily health summary |
+| `npm run bridge -- --adapter ehealth --days 14` | Run the town against a real app through its adapter and write a results report (see below) |
 | `npm run build` | Type check and build a static site into `dist/` |
 
 URL options: `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app).
@@ -49,6 +50,15 @@ src/
     plugins/
       plugin.ts        AppPlugin interface for external apps
       examples/symptomChecker.ts   Example e-health app
+  integration/         Generic layer for testing real apps (Node only)
+    adapter.ts         AppAdapter interface: connect, plugin, flush, report
+    http.ts            JSON API client with per-account login sessions and a call log
+    queue.ts           Runs plug-in network work in order, per resident
+    runner.ts          Runs the town in lockstep with the app and writes the report
+    report.ts          Report sections every app gets (outcomes, API health)
+  adapters/            One folder per app under test
+    index.ts           List of adapters
+    ehealth/           The e-health app (Abdullah-Ismail/E-health-)
   render/TownScene.ts  Phaser scene that draws the World
   ui/                  HTML side panel (stats, inspector, log)
 ```
@@ -76,6 +86,40 @@ new World({ plugins: [myApp] });
 The brain takes app advice into account, and every use is logged as an `app.used` event.
 
 **Results dashboard.** All activity goes through `world.bus` (full history in `world.bus.history`) and hourly snapshots in `world.history`. The Export button already downloads these as JSON, and a dashboard can subscribe to the same stream.
+
+## Testing a real app
+
+The town can drive a real, running app: residents log into their own accounts and use it over its API, and the run ends with a report. Each app has an **adapter** in `src/adapters/<id>/`; the runner, HTTP client, task queue and report shell in `src/integration/` are shared by all of them. To add a new app, see [docs/adapters.md](docs/adapters.md).
+
+```bash
+npm run bridge -- --list                                   # available adapters
+npm run bridge -- --adapter ehealth --days 14 --seed 42    # writes results/ehealth-<time>.html and .json
+```
+
+Runs are headless and in lockstep: the town advances one sim hour, then waits until the app has answered everything residents asked. Sim day 1 is tomorrow on the app's calendar, so bookings land on real future dates.
+
+### The e-health adapter
+
+Start the e-health app first (in its own repo):
+
+```bash
+npm install
+cp .env.example .env        # set DATABASE_URL, JWT_SECRET, and SIM_MODE=true
+npm run db:migrate && npm run db:seed && npm run db:seed-town
+npm run dev                 # http://localhost:3000
+```
+
+Then run the bridge here. What happens in a run:
+
+- **Accounts**: each resident aged 13+ is paired with one of the 100 seeded Al-Rafidain residents (same sex, close age, matching chronic conditions). Children under 13 have no account.
+- **Places**: the two sim clinics stand in for the two primary health care centres, and St. Mercy Hospital for Al-Rafidain General Teaching Hospital.
+- **App users** (picked by tech-savviness) run the symptom checker when they feel sick or worse, and book the earliest free slot when it says to see a doctor. They cancel if they recover or end up in hospital first.
+- **Everyone else** who goes to a clinic is booked at the front desk.
+- **Doctors** complete the visit and add a diagnosis and, where it fits, a prescription. Hospital admissions are checked in as emergencies by an ER doctor.
+- **Chronic patients** log vitals weekly and request one medication refill. App users check their notifications in the evening.
+- **Report**: symptom checker advice vs. what each illness really needed (the town knows), waits for a slot, booking failures, app users vs. non-users, doctor-side results, and every API route's calls, errors and response times.
+
+The app's AI symptom checker needs an Anthropic key, so for now a rule-based stand-in triages from the same inputs (felt severity 1-10, symptoms, history). The report says which one was used.
 
 ## Simplifications (for now)
 

@@ -1,0 +1,177 @@
+import type { TimedEvent } from '../sim/events';
+import type { Resident } from '../sim/types';
+import type { AdapterReport } from './adapter';
+import type { CallRecord } from './http';
+
+/** Report sections every adapter run gets, whatever the app. */
+export interface RunInfo {
+  adapter: string;
+  adapterName: string;
+  days: number;
+  seed: number;
+  baseUrl: string;
+  baseDate: string;
+  residents: number;
+  eligible: number;
+  appUsers: number;
+  wallSeconds: number;
+}
+
+export interface GroupOutcome {
+  residents: number;
+  illnesses: number;
+  hospitalStays: number;
+  clinicVisits: number;
+  sickHoursPerIllness: number;
+}
+
+export interface RouteHealth {
+  route: string;
+  calls: number;
+  errors: number;
+  p50: number;
+  p95: number;
+  topError?: string;
+}
+
+export interface RunReport {
+  run: RunInfo;
+  findings: string[];
+  outcomes: { appUsers: GroupOutcome; nonUsers: GroupOutcome };
+  api: { calls: number; errors: number; byRoute: RouteHealth[] };
+  adapter: AdapterReport;
+}
+
+export function quantile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  const i = Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))));
+  return sorted[i];
+}
+
+export function countBy<T>(items: readonly T[], key: (t: T) => string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const it of items) out[key(it)] = (out[key(it)] ?? 0) + 1;
+  return out;
+}
+
+/** Hours each resident spent symptomatic, per illness, from the event log. */
+export function sickHours(events: readonly TimedEvent[]): Map<number, number[]> {
+  const started = new Map<number, number>();
+  const out = new Map<number, number[]>();
+  for (const e of events) {
+    if (e.type === 'illness.symptoms') started.set(e.residentId, e.time);
+    else if (e.type === 'illness.recovered' && started.has(e.residentId)) {
+      const list = out.get(e.residentId) ?? [];
+      list.push((e.time - started.get(e.residentId)!) / 60);
+      out.set(e.residentId, list);
+      started.delete(e.residentId);
+    }
+  }
+  return out;
+}
+
+export function groupOutcome(group: readonly Resident[], hours: Map<number, number[]>): GroupOutcome {
+  const all = group.flatMap((r) => hours.get(r.id) ?? []);
+  return {
+    residents: group.length,
+    illnesses: group.reduce((s, r) => s + r.stats.illnesses, 0),
+    hospitalStays: group.reduce((s, r) => s + r.stats.hospitalStays, 0),
+    clinicVisits: group.reduce((s, r) => s + r.stats.clinicVisits, 0),
+    sickHoursPerIllness: all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0,
+  };
+}
+
+export function apiHealth(calls: readonly CallRecord[]): RunReport['api'] {
+  const routes = new Map<string, CallRecord[]>();
+  for (const c of calls) {
+    const list = routes.get(c.route) ?? [];
+    list.push(c);
+    routes.set(c.route, list);
+  }
+  const byRoute = [...routes.entries()]
+    .map(([route, cs]) => {
+      const ms = cs.map((c) => c.ms).sort((a, b) => a - b);
+      const errs = cs.filter((c) => !c.ok);
+      const top = Object.entries(countBy(errs, (c) => c.error ?? `HTTP ${c.status}`)).sort((a, b) => b[1] - a[1])[0];
+      return { route, calls: cs.length, errors: errs.length, p50: quantile(ms, 0.5), p95: quantile(ms, 0.95), topError: top?.[0] };
+    })
+    .sort((a, b) => b.calls - a.calls);
+  return { calls: calls.length, errors: calls.filter((c) => !c.ok).length, byRoute };
+}
+
+export function buildRunReport(args: {
+  run: RunInfo;
+  calls: readonly CallRecord[];
+  events: readonly TimedEvent[];
+  eligible: readonly Resident[];
+  appId: string;
+  adapter: AdapterReport;
+}): RunReport {
+  const hours = sickHours(args.events);
+  const users = args.eligible.filter((r) => r.apps.includes(args.appId));
+  const nonUsers = args.eligible.filter((r) => !r.apps.includes(args.appId));
+  const api = apiHealth(args.calls);
+  const findings = [...args.adapter.findings];
+  if (api.errors) {
+    const worst = api.byRoute
+      .filter((x) => x.errors > 0)
+      .slice(0, 3)
+      .map((x) => `${x.route} (${x.errors}: ${x.topError})`);
+    findings.push(`${api.errors} of ${api.calls} API calls failed. Most: ${worst.join('; ')}.`);
+  } else {
+    findings.push(`All ${api.calls} API calls succeeded.`);
+  }
+  return { run: args.run, findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
+}
+
+// ------------------------------------------------------------------ HTML
+
+export const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+export const fmt = (n: number, d = 1) => (Number.isInteger(n) ? String(n) : n.toFixed(d));
+
+/** A simple HTML table; numbers are formatted, everything is escaped. */
+export function htmlTable(head: string[], rows: (string | number)[][]): string {
+  return `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((c) => `<td>${esc(typeof c === 'number' ? fmt(c) : c)}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table>`;
+}
+
+export function runReportHtml(r: RunReport): string {
+  const o = r.outcomes;
+  const per100 = (g: GroupOutcome, n: number) => (g.illnesses ? fmt((n / g.illnesses) * 100) : '–');
+  const sections = [
+    `<h2>What stood out</h2><ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
+    ...r.adapter.sections.map((s) => `<h2>${esc(s.title)}</h2>${s.html}`),
+    `<h2>Outcomes: app users vs. non-users</h2>
+     <p>Only residents who could use the app (${esc(r.run.eligible)}) are compared.</p>
+     ${htmlTable(
+       ['Group', 'Residents', 'Illnesses', 'Hospital stays per 100 illnesses', 'Clinic visits per 100 illnesses', 'Sick hours per illness'],
+       [
+         ['App users', o.appUsers.residents, o.appUsers.illnesses, per100(o.appUsers, o.appUsers.hospitalStays), per100(o.appUsers, o.appUsers.clinicVisits), o.appUsers.sickHoursPerIllness],
+         ['Non-users', o.nonUsers.residents, o.nonUsers.illnesses, per100(o.nonUsers, o.nonUsers.hospitalStays), per100(o.nonUsers, o.nonUsers.clinicVisits), o.nonUsers.sickHoursPerIllness],
+       ],
+     )}`,
+    `<h2>App health</h2>
+     ${htmlTable(['Route', 'Calls', 'Errors', 'p50 ms', 'p95 ms', 'Most common error'], r.api.byRoute.map((x) => [x.route, x.calls, x.errors, Math.round(x.p50), Math.round(x.p95), x.topError ?? '']))}`,
+  ];
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(r.run.adapterName)} town run</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--line:#dcdcd6;--card:#fff;--accent:#2f6f5e}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ececea;--muted:#a3a39d;--line:#34342f;--card:#1f1f1d;--accent:#7cc4ad}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 8px;color:var(--accent)}
+.meta{color:var(--muted);font-size:13px}
+table{border-collapse:collapse;width:100%;margin:8px 0;background:var(--card);font-size:14px;display:block;overflow-x:auto}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
+th{font-weight:600;color:var(--muted)}
+li{margin:4px 0}
+</style></head><body><main>
+<h1>${esc(r.run.adapterName)} in the town</h1>
+<p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·
+sim day 1 = ${esc(r.run.baseDate.slice(0, 10))} on the app's calendar · ${esc(r.run.baseUrl)} · ran in ${esc(Math.round(r.run.wallSeconds))} s</p>
+${sections.join('\n')}
+</main></body></html>`;
+}
