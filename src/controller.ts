@@ -1,0 +1,32 @@
+import type { World } from './sim/world';
+
+export type Selection = { kind: 'resident'; id: number } | { kind: 'building'; id: number } | null;
+
+/** Shared UI state between the Phaser scene and the HTML panel. */
+export class SimController {
+  speed = 15; // sim minutes per real second
+  selected: Selection = null;
+  follow = false;
+  private tickListeners = new Set<() => void>();
+  private selectListeners = new Set<() => void>();
+
+  constructor(readonly world: World) {}
+
+  select(s: Selection): void {
+    this.selected = s;
+    if (!s || s.kind !== 'resident') this.follow = false;
+    for (const l of this.selectListeners) l();
+  }
+
+  onSelect(l: () => void): void {
+    this.selectListeners.add(l);
+  }
+
+  onTick(l: () => void): void {
+    this.tickListeners.add(l);
+  }
+
+  tick(): void {
+    for (const l of this.tickListeners) l();
+  }
+}

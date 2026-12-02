@@ -1,0 +1,31 @@
+import Phaser from 'phaser';
+import './style.css';
+import { SimController } from './controller';
+import { TownScene } from './render/TownScene';
+import { symptomChecker } from './sim/plugins/examples/symptomChecker';
+import { World } from './sim/world';
+import { Hud } from './ui/hud';
+
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed') ?? 42);
+const population = Number(params.get('pop') ?? 100);
+const apps = params.get('apps') === 'none' ? [] : [symptomChecker];
+
+const world = new World({ seed, population, plugins: apps });
+const ctl = new SimController(world);
+if (params.has('speed')) ctl.speed = Number(params.get('speed'));
+
+new Hud(ctl, document.getElementById('panel')!);
+
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: 'game',
+  backgroundColor: '#1b2430',
+  scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
+  antialias: true,
+  scene: [],
+});
+game.scene.add('town', TownScene, true, { ctl });
+
+// Handy for poking at the sim from the browser console (and for future tooling).
+Object.assign(window, { town: world, sim: ctl });
