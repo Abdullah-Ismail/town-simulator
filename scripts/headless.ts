@@ -1,0 +1,23 @@
+/**
+ * Run the town without graphics and print a daily summary.
+ *   npm run sim -- --days 30 --seed 7
+ */
+import { symptomChecker } from '../src/sim/plugins/examples/symptomChecker';
+import { World } from '../src/sim/world';
+
+const arg = (name: string, fallback: number) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? Number(process.argv[i + 1]) : fallback;
+};
+const days = arg('days', 14);
+const w = new World({ seed: arg('seed', 42), population: arg('pop', 100), plugins: [symptomChecker] });
+
+for (let d = 0; d < days; d++) {
+  w.advance(1440);
+  const h = w.history[w.history.length - 1];
+  console.log(
+    `day ${String(d + 1).padStart(3)}  ill ${String(h.ill).padStart(3)}  symptomatic ${String(h.symptomatic).padStart(3)}  ` +
+      `hospital ${h.hospitalized}  avg health ${h.avgHealth.toFixed(1)}  avg fitness ${h.avgFitness.toFixed(1)}`,
+  );
+}
+console.log('\ntotals', w.counters);
