@@ -58,6 +58,7 @@ export function createEHealthAdapter(): AppAdapter {
         map: ctx.world.map,
         pairs,
         facilities,
+        doctors: roster.doctors,
         baseDate: ctx.baseDate,
         password: ctx.options.password ?? process.env.EHEALTH_PASSWORD ?? 'password123',
         seed: Number(ctx.options.seed ?? 7),

@@ -65,7 +65,20 @@ export interface EHealthMetrics {
   visits: VisitRecord[];
   cancellations: { ok: number; failed: number; errors: string[] };
   vitals: { ok: number; failed: number };
-  refills: { requested: number; alreadyPending: number; noMedication: number; failed: number };
+  refills: {
+    requested: number;
+    alreadyPending: number;
+    noMedication: number;
+    failed: number;
+    /** Decisions made by sim doctors through GET/PATCH /api/doctor/refills. */
+    approved: number;
+    rejected: number;
+    /** Sim hours from the patient's request to the doctor's decision. */
+    turnaroundHours: number[];
+    decisionErrors: number;
+    /** The app has no doctor refill endpoint (404): older app version. */
+    unsupported: boolean;
+  };
   notifications: { checks: number; received: number };
   /** Sim events for residents with no e-health account (children under 13). */
   unlinkedCareEvents: number;
@@ -84,6 +97,21 @@ export interface EHealthPluginOptions {
   seed?: number;
   /** Parallel HTTP calls. */
   concurrency?: number;
+  /** Every doctor in the app; they review their refill queue during PHC hours. */
+  doctors?: RosterDoctor[];
+}
+
+/** Iraqi public PHCs work Sunday to Thursday; doctors clear refills late morning and before closing. */
+const REFILL_REVIEW_HOURS = [11, 13];
+const WORK_DAYS = new Set([0, 1, 2, 3, 4]);
+/** Share of otherwise-fine refills a doctor still sends back for a routine review. */
+const ROUTINE_REVIEW_RATE = 0.05;
+
+interface PendingRefill {
+  id: string;
+  patient_id: string;
+  medication_id: string;
+  medication_name: string;
 }
 
 interface Booking {
@@ -211,7 +239,7 @@ export class EHealthPlugin implements AppPlugin {
     visits: [],
     cancellations: { ok: 0, failed: 0, errors: [] },
     vitals: { ok: 0, failed: 0 },
-    refills: { requested: 0, alreadyPending: 0, noMedication: 0, failed: 0 },
+    refills: { requested: 0, alreadyPending: 0, noMedication: 0, failed: 0, approved: 0, rejected: 0, turnaroundHours: [], decisionErrors: 0, unsupported: false },
     notifications: { checks: 0, received: 0 },
     unlinkedCareEvents: 0,
   };
@@ -222,11 +250,16 @@ export class EHealthPlugin implements AppPlugin {
   private readonly queue: TaskQueue;
   private readonly bookings = new Map<number, Booking>();
   private readonly refilled = new Set<number>();
+  /** medication id -> sim minute the refill was requested. */
+  private readonly refillRequestedAt = new Map<string, number>();
+  /** e-health patient id -> sim resident id. */
+  private readonly residentByPatient = new Map<string, number>();
   private readonly touchedToday = new Set<number>();
   private doctorTurn = 0;
 
   constructor(options: EHealthPluginOptions) {
-    this.opts = { password: 'password123', concurrency: 6, ...options };
+    this.opts = { password: 'password123', concurrency: 6, doctors: [], ...options };
+    for (const [rid, p] of options.pairs) this.residentByPatient.set(p.id, rid);
     this.rng = new Rng(options.seed ?? 7);
     this.sessions = new SessionPool(options.client, () => this.opts.password);
     this.queue = new TaskQueue(this.opts.concurrency);
@@ -299,11 +332,18 @@ export class EHealthPlugin implements AppPlugin {
       if (mod === 8 * 60 && myDay && r.chronic.length > 0) this.enqueue(r.id, () => this.logVitals(r));
       if (mod === 9 * 60 && myDay && r.chronic.length > 0 && !this.refilled.has(r.id)) {
         this.refilled.add(r.id);
-        this.enqueue(r.id, () => this.requestRefill(r));
+        const now = api.now;
+        this.enqueue(r.id, () => this.requestRefill(r, now));
       }
       if (mod === 20 * 60 && this.touchedToday.has(r.id)) this.enqueue(r.id, () => this.checkNotifications(r));
     }
     if (mod === 20 * 60) this.touchedToday.clear();
+
+    const workDay = WORK_DAYS.has(this.realAt(api.now).getDay());
+    if (workDay && REFILL_REVIEW_HOURS.some((h) => mod === h * 60) && !this.metrics.refills.unsupported && this.refillRequestedAt.size > 0) {
+      const now = api.now;
+      this.opts.doctors.forEach((d) => this.queue.push(`doctor:${d.userId}`, () => this.reviewRefills(d, now, api)));
+    }
   }
 
   /** Wait until every queued API call has finished. */
@@ -468,7 +508,7 @@ export class EHealthPlugin implements AppPlugin {
     else this.metrics.vitals.failed++;
   }
 
-  private async requestRefill(r: Readonly<Resident>): Promise<void> {
+  private async requestRefill(r: Readonly<Resident>, simMinute: number): Promise<void> {
     const patient = this.patient(r);
     const meds = await patient.get<{ id: string; pending_refills: number }[]>('/api/health-records/medications', '/api/health-records/medications?status=active');
     const med = meds.data?.find((m) => !m.pending_refills);
@@ -478,9 +518,52 @@ export class EHealthPlugin implements AppPlugin {
       return;
     }
     const res = await patient.post('/api/health-records/medications/refill', '/api/health-records/medications/refill', { medicationId: med.id });
-    if (res.ok) this.metrics.refills.requested++;
-    else if (res.status === 409) this.metrics.refills.alreadyPending++;
+    if (res.ok) {
+      this.metrics.refills.requested++;
+      this.refillRequestedAt.set(med.id, simMinute);
+    } else if (res.status === 409) this.metrics.refills.alreadyPending++;
     else this.metrics.refills.failed++;
+  }
+
+  /**
+   * A sim doctor works through their refill queue. Rule of thumb a PHC doctor
+   * would follow: approve, unless the patient is in a chronic flare right now
+   * (then ask them to come in), plus a small share sent back for routine review.
+   */
+  private async reviewRefills(d: RosterDoctor, simMinute: number, api: PluginAPI): Promise<void> {
+    if (this.metrics.refills.unsupported) return;
+    const doctor = this.doctorSession(d);
+    const res = await doctor.get<PendingRefill[]>('/api/doctor/refills', '/api/doctor/refills?status=pending');
+    if (res.status === 404) {
+      this.metrics.refills.unsupported = true;
+      return;
+    }
+    if (!res.ok || !res.data) return;
+    for (const req of res.data) {
+      const requestedAt = this.refillRequestedAt.get(req.medication_id);
+      if (requestedAt === undefined) continue; // not raised by this run
+      const rid = this.residentByPatient.get(req.patient_id);
+      const r = rid !== undefined ? api.resident(rid) : undefined;
+      const flare = r?.illness?.disease === 'chronicFlare' && r.illness.severity >= 0.5;
+      const reject = flare || this.rng.chance(ROUTINE_REVIEW_RATE);
+      const note = flare
+        ? 'Your condition looks unstable. Please come to the health centre for a review before the next supply.'
+        : reject
+          ? 'Due for a routine review. Please book a visit before your next refill.'
+          : 'Approved. Continue as before.';
+      const out = await doctor.patch('/api/doctor/refills/:id', `/api/doctor/refills/${req.id}`, { decision: reject ? 'reject' : 'approve', note });
+      if (out.ok) {
+        if (reject) this.metrics.refills.rejected++;
+        else this.metrics.refills.approved++;
+        this.metrics.refills.turnaroundHours.push((simMinute - requestedAt) / 60);
+        this.refillRequestedAt.delete(req.medication_id);
+        if (rid !== undefined) {
+          this.touchedToday.add(rid);
+          api.emit({ type: 'app.used', residentId: rid, appId: this.id, detail: `Dr. ${d.lastName} ${reject ? 'declined' : 'approved'} refill of ${req.medication_name}` });
+        }
+      } else if (out.status !== 409) this.metrics.refills.decisionErrors++;
+      else this.refillRequestedAt.delete(req.medication_id); // a colleague got there first
+    }
   }
 
   private async checkNotifications(r: Readonly<Resident>): Promise<void> {

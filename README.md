@@ -116,7 +116,7 @@ Then run the bridge here. What happens in a run:
 - **App users** (picked by tech-savviness) run the symptom checker when they feel sick or worse, and book the earliest free slot when it says to see a doctor. They cancel if they recover or end up in hospital first.
 - **Everyone else** who goes to a clinic is booked at the front desk.
 - **Doctors** complete the visit and add a diagnosis and, where it fits, a prescription. Hospital admissions are checked in as emergencies by an ER doctor.
-- **Chronic patients** log vitals weekly and request one medication refill. App users check their notifications in the evening.
+- **Chronic patients** log vitals weekly and request one medication refill. Sim doctors clear their refill queue at 11:00 and 13:00 on PHC working days (Sunday to Thursday): they approve, unless the patient is in a chronic flare (then they ask for a review visit), and send about 5% back for routine review. App users check their notifications in the evening.
 - **Report**: symptom checker advice vs. what each illness really needed (the town knows), waits for a slot, booking failures, app users vs. non-users, doctor-side results, and every API route's calls, errors and response times.
 
 The app's AI symptom checker needs an Anthropic key, so for now a rule-based stand-in triages from the same inputs (felt severity 1-10, symptoms, history). The report says which one was used.

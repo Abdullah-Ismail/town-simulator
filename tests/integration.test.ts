@@ -224,3 +224,111 @@ describe('e-health plugin against a fake app', () => {
     expect(plugin.metrics.bookings[0]).toMatchObject({ ok: true, via: 'app' });
   });
 });
+
+describe('e-health plugin: doctors process refills', () => {
+  it('requests a refill, then the doctor approves it in PHC hours and the turnaround is recorded', async () => {
+    const calls: string[] = [];
+    let pending = false;
+    const fetchImpl: FetchLike = async (url, init) => {
+      const path = url.replace('http://app', '');
+      calls.push(`${init.method} ${path}`);
+      if (path === '/api/auth/login') return json(200, { success: true, data: {} }, { 'set-cookie': 'ehealth_token=t; Path=/' });
+      if (path.startsWith('/api/health-records/medications?')) return json(200, { success: true, data: [{ id: 'med-1', pending_refills: pending ? 1 : 0 }] });
+      if (path === '/api/health-records/medications/refill') {
+        pending = true;
+        return json(201, { success: true, data: { id: 'rf-1' } });
+      }
+      if (path === '/api/doctor/refills?status=pending')
+        return json(200, { success: true, data: pending ? [{ id: 'rf-1', patient_id: 'p1', medication_id: 'med-1', medication_name: 'Metformin' }] : [] });
+      if (path === '/api/doctor/refills/rf-1' && init.method === 'PATCH') {
+        pending = false;
+        return json(200, { success: true, data: {} });
+      }
+      return json(200, { success: true, data: [] });
+    };
+    const world = new World({ seed: 3 });
+    const r = world.residents.find((x) => x.age >= 30)!;
+    r.chronic = ['diabetes'];
+    r.illness = null;
+    if (!r.apps.includes('ehealth')) r.apps.push('ehealth');
+    const doctor: RosterDoctor = { userId: 'du', doctorId: 'dd', email: 'doc@x', firstName: 'D', lastName: 'Rubaie', specialization: 'Family Medicine', facilityId: 'f', facilityName: 'PHC', facilityType: 'primary_care', hasSchedule: true };
+    const day = r.id % 7; // the resident's refill day
+    // Line that day up with Sunday 2026-01-04, a PHC working day in Iraq.
+    const plugin = new EHealthPlugin({
+      client: new ApiClient({ baseUrl: 'http://app', fetch: fetchImpl, sessionCookie: 'ehealth_token' }),
+      map: world.map,
+      pairs: new Map([[r.id, patient(1, r.sex === 'F' ? 'female' : 'male', '1980-01-01')]]),
+      facilities: new Map(),
+      doctors: [doctor],
+      baseDate: new Date(2026, 0, 4 - day),
+    });
+    const at = (h: number) => ({ ...world.pluginApi, now: day * 1440 + h * 60 });
+    plugin.onHour(at(9));
+    await plugin.flush();
+    expect(calls).toContain('POST /api/health-records/medications/refill');
+    plugin.onHour(at(11));
+    await plugin.flush();
+    expect(calls).toContain('PATCH /api/doctor/refills/rf-1');
+    expect(plugin.metrics.refills.approved + plugin.metrics.refills.rejected).toBe(1);
+    expect(plugin.metrics.refills.turnaroundHours).toEqual([2]);
+  });
+
+  it('does not review refills on Friday or Saturday', async () => {
+    const calls: string[] = [];
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push(`${init.method} ${url.replace('http://app', '')}`);
+      if (url.endsWith('/api/auth/login')) return json(200, { success: true, data: {} }, { 'set-cookie': 'ehealth_token=t; Path=/' });
+      if (url.includes('/api/health-records/medications?')) return json(200, { success: true, data: [{ id: 'med-1', pending_refills: 0 }] });
+      return json(201, { success: true, data: {} });
+    };
+    const world = new World({ seed: 3 });
+    const r = world.residents.find((x) => x.age >= 30)!;
+    r.chronic = ['hypertension'];
+    if (!r.apps.includes('ehealth')) r.apps.push('ehealth');
+    const doctor: RosterDoctor = { userId: 'du', doctorId: 'dd', email: 'doc@x', firstName: 'D', lastName: 'D', specialization: 'Family Medicine', facilityId: 'f', facilityName: 'PHC', facilityType: 'primary_care', hasSchedule: true };
+    const day = r.id % 7;
+    const plugin = new EHealthPlugin({
+      client: new ApiClient({ baseUrl: 'http://app', fetch: fetchImpl, sessionCookie: 'ehealth_token' }),
+      map: world.map,
+      pairs: new Map([[r.id, patient(1, 'male', '1980-01-01')]]),
+      facilities: new Map(),
+      doctors: [doctor],
+      baseDate: new Date(2026, 0, 2 - day), // 2026-01-02 is a Friday
+    });
+    plugin.onHour({ ...world.pluginApi, now: day * 1440 + 9 * 60 });
+    await plugin.flush();
+    plugin.onHour({ ...world.pluginApi, now: day * 1440 + 11 * 60 });
+    await plugin.flush();
+    expect(calls).toContain('POST /api/health-records/medications/refill');
+    expect(calls.some((c) => c.includes('/api/doctor/refills'))).toBe(false);
+  });
+
+  it('marks refills unsupported when the app has no doctor refill endpoint', async () => {
+    const fetchImpl: FetchLike = async (url) => {
+      const path = url.replace('http://app', '');
+      if (path === '/api/auth/login') return json(200, { success: true, data: {} }, { 'set-cookie': 'ehealth_token=t; Path=/' });
+      if (path.startsWith('/api/doctor/refills')) return json(404, { success: false, error: 'Not found' });
+      if (path.startsWith('/api/health-records/medications?')) return json(200, { success: true, data: [{ id: 'm', pending_refills: 0 }] });
+      return json(201, { success: true, data: {} });
+    };
+    const world = new World({ seed: 3 });
+    const r = world.residents.find((x) => x.age >= 30)!;
+    r.chronic = ['asthma'];
+    if (!r.apps.includes('ehealth')) r.apps.push('ehealth');
+    const doctor: RosterDoctor = { userId: 'du', doctorId: 'dd', email: 'doc@x', firstName: 'D', lastName: 'D', specialization: 'Family Medicine', facilityId: 'f', facilityName: 'PHC', facilityType: 'primary_care', hasSchedule: true };
+    const plugin = new EHealthPlugin({
+      client: new ApiClient({ baseUrl: 'http://app', fetch: fetchImpl, sessionCookie: 'ehealth_token' }),
+      map: world.map,
+      pairs: new Map([[r.id, patient(1, 'male', '1980-01-01')]]),
+      facilities: new Map(),
+      doctors: [doctor],
+      baseDate: new Date(2026, 0, 4 - (r.id % 7)), // resident's refill day lands on Sunday
+    });
+    const now = (r.id % 7) * 1440;
+    plugin.onHour({ ...world.pluginApi, now: now + 9 * 60 });
+    await plugin.flush();
+    plugin.onHour({ ...world.pluginApi, now: now + 11 * 60 });
+    await plugin.flush();
+    expect(plugin.metrics.refills.unsupported).toBe(true);
+  });
+});

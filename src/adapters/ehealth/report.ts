@@ -32,7 +32,9 @@ export interface EHealthSummary {
     cancellations: EHealthMetrics['cancellations'];
   };
   doctorSide: { clinicVisits: number; emergencyCheckIns: number; completed: number; diagnoses: number; prescriptions: number; errors: Record<string, number> };
-  chronic: EHealthMetrics['vitals'] & { refills: EHealthMetrics['refills'] };
+  chronic: EHealthMetrics['vitals'] & {
+    refills: Omit<EHealthMetrics['refills'], 'turnaroundHours'> & { turnaround: { median: number; p90: number; max: number } | null };
+  };
   notifications: EHealthMetrics['notifications'];
   dataTrail: { before: TownTotals | null; after: TownTotals | null };
   unlinkedCareEvents: number;
@@ -92,11 +94,17 @@ export function summarize(m: EHealthMetrics, before: TownTotals | null, after: T
       prescriptions: m.visits.filter((v) => v.prescription).length,
       errors: countBy(m.visits.flatMap((v) => v.errors), (e) => e),
     },
-    chronic: { ...m.vitals, refills: m.refills },
+    chronic: { ...m.vitals, refills: refillSummary(m.refills) },
     notifications: m.notifications,
     dataTrail: { before, after },
     unlinkedCareEvents: m.unlinkedCareEvents,
   };
+}
+
+function refillSummary(r: EHealthMetrics['refills']): EHealthSummary['chronic']['refills'] {
+  const { turnaroundHours, ...rest } = r;
+  const t = turnaroundHours.slice().sort((a, b) => a - b);
+  return { ...rest, turnaround: t.length ? { median: quantile(t, 0.5), p90: quantile(t, 0.9), max: t[t.length - 1] } : null };
 }
 
 export function findings(s: EHealthSummary): string[] {
@@ -113,8 +121,21 @@ export function findings(s: EHealthSummary): string[] {
   }
   const noSlot = s.access.failed['no free slot in the next 30 days'];
   if (noSlot) out.push(`${noSlot} bookings found no free slot in the next 30 days.`);
-  if (s.chronic.refills.requested) {
-    out.push(`${s.chronic.refills.requested} refill requests were sent. The app has no doctor-side endpoint to approve or decline them, so none were handled.`);
+  const rf = s.chronic.refills;
+  if (rf.requested) {
+    if (rf.unsupported) {
+      out.push(`${rf.requested} refill requests were sent. The app has no doctor-side endpoint to approve or decline them, so none were handled.`);
+    } else {
+      const decided = rf.approved + rf.rejected;
+      const waiting = Math.max(0, rf.requested - decided);
+      const t = rf.turnaround;
+      out.push(
+        `Doctors decided ${decided} of ${rf.requested} refill requests (${rf.approved} approved, ${rf.rejected} sent back for a review visit)` +
+          (t ? `, median ${t.median.toFixed(1)} h from request to decision (worst ${t.max.toFixed(1)} h)` : '') +
+          (waiting ? `. ${waiting} were still waiting at the end of the run.` : '.'),
+      );
+      if (rf.decisionErrors) out.push(`${rf.decisionErrors} refill decisions were refused by the app.`);
+    }
   }
   if (s.unlinkedCareEvents) out.push(`${s.unlinkedCareEvents} clinic or hospital visits were by children under 13, who have no account of their own, so the app never saw them.`);
   return out;
@@ -163,6 +184,9 @@ export function ehealthReport(m: EHealthMetrics, before: TownTotals | null, afte
             ['Refill requests sent', s.chronic.refills.requested],
             ['Refill already pending', s.chronic.refills.alreadyPending],
             ['No active medication to refill', s.chronic.refills.noMedication],
+            ['Refills approved by doctors', s.chronic.refills.unsupported ? 'not supported by this app version' : s.chronic.refills.approved],
+            ['Refills sent back for review', s.chronic.refills.unsupported ? '–' : s.chronic.refills.rejected],
+            ['Median refill turnaround (h)', s.chronic.refills.turnaround?.median ?? '–'],
             ['Notification checks', `${s.notifications.checks} (${s.notifications.received} unread received)`],
           ],
         ) + (Object.keys(s.doctorSide.errors).length ? htmlTable(['Doctor-side error', 'Count'], Object.entries(s.doctorSide.errors)) : ''),
