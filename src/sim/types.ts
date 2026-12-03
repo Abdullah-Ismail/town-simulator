@@ -40,7 +40,8 @@ export type Occupation =
   | 'barista'
   | 'trainer'
   | 'retired'
-  | 'homemaker';
+  | 'homemaker'
+  | 'unemployed';
 
 export type ChronicCondition = 'hypertension' | 'diabetes' | 'asthma';
 
@@ -67,6 +68,10 @@ export interface Building {
   /** Road tile people walk to/from when entering or leaving. */
   entrance: Point;
   hours: Hours | 'always';
+  /** Days open, indexed by weekday (0 = Monday). Missing = every day. */
+  days?: boolean[];
+  /** Typical wait before a consultation, in minutes [min, max] (clinics only). */
+  waitMinutes?: [number, number];
   /** Outdoor spaces spread disease much less. */
   outdoor: boolean;
 }
@@ -139,6 +144,8 @@ export interface Resident {
   homeId: number;
   workId: number | null;
   shift: Shift | null;
+  /** Optional second job, e.g. a public doctor's private evening clinic (dual practice). */
+  secondJob?: { workId: number; shift: Shift } | null;
   wake: number;
   bedtime: number;
   traits: Traits;

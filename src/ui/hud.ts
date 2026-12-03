@@ -1,4 +1,4 @@
-import { formatMinuteOfDay } from '../sim/clock';
+import { WEEKDAYS, formatMinuteOfDay } from '../sim/clock';
 import { DISEASES } from '../sim/health';
 import type { TimedEvent } from '../sim/events';
 import type { Activity, Resident } from '../sim/types';
@@ -199,7 +199,8 @@ export class Hud {
     const bar = (label: string, v: number, color: string) =>
       `<div class="bar"><span>${label}</span><div><i style="width:${Math.round(v)}%;background:${color}"></i></div><b>${Math.round(v)}</b></div>`;
     const where = r.locationId !== null ? w.map.get(r.locationId).name : `heading to ${w.map.get(r.targetId ?? r.homeId).name}`;
-    const job = OCCUPATION_LABELS[r.occupation] + (r.workId !== null && r.occupation !== 'student' ? ` at ${w.map.get(r.workId).name}` : '');
+    const job = (r.occupation === 'none' && r.age >= 6 ? 'Not working' : OCCUPATION_LABELS[r.occupation]) + (r.workId !== null && r.occupation !== 'student' ? ` at ${w.map.get(r.workId).name}` : '') +
+      (r.secondJob ? `, evenings at ${w.map.get(r.secondJob.workId).name}` : '');
     const ill = r.illness;
     const illness = ill
       ? `<p class="ill">${DISEASES[ill.disease].label}: ${ill.stage === 'incubating' ? 'incubating (no symptoms yet)' : `severity ${Math.round(ill.severity * 100)}%`}${ill.treated ? ', treated' : ''}${r.care.admitted ? ', admitted' : ''}</p>`
@@ -233,8 +234,9 @@ export class Hud {
     const w = this.ctl.world;
     const b = w.map.get(id);
     const occ = w.occupants(id);
-    const hours = b.hours === 'always' ? 'Open 24/7' : `Open ${formatMinuteOfDay(b.hours.start)}–${formatMinuteOfDay(b.hours.end)}`;
-    const staff = w.residents.filter((r) => r.workId === id && r.occupation !== 'student').length;
+    const days = b.days && b.days.some((d) => !d) ? ` (${WEEKDAYS.filter((_, i) => b.days![i]).join(', ')})` : '';
+    const hours = (b.hours === 'always' ? 'Open 24/7' : `Open ${formatMinuteOfDay(b.hours.start)}–${formatMinuteOfDay(b.hours.end)}`) + days;
+    const staff = w.residents.filter((r) => (r.workId === id && r.occupation !== 'student') || r.secondJob?.workId === id).length;
     const residents = b.kind === 'home' ? w.residents.filter((r) => r.homeId === id) : [];
     const list = (rs: Resident[]) =>
       rs.map((r) => `<li data-resident="${r.id}"><i style="background:${toCss(AGE_COLORS[r.ageGroup])}"></i>${esc(fullName(r))} <span class="muted">${ACTIVITY_LABELS[r.activity]}</span></li>`).join('');

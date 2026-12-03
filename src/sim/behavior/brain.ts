@@ -1,4 +1,5 @@
 import type { TownMap } from '../map';
+import type { TownProfile } from '../profile';
 import type { Rng } from '../rng';
 import type { Illness, PlanBlock, Resident } from '../types';
 import type { AppAdvice } from '../plugins/plugin';
@@ -8,6 +9,11 @@ export interface BrainContext {
   rng: Rng;
   day: number;
   weekday: number;
+  /** Is today a weekly rest day in this town (e.g. Friday/Saturday in Iraq)? */
+  restDay: boolean;
+  /** Calendar month, 0 = January. */
+  month: number;
+  profile: TownProfile;
   minuteOfDay: number;
   /** Ask the resident's installed apps for advice about this moment. */
   consultApps(resident: Resident, moment: KeyMoment): AppAdvice[];

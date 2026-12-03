@@ -1,4 +1,6 @@
 import { hm } from './clock';
+import { SLOT_KIND, type BuildingSlot, type TownProfile } from './profile';
+import { genericProfile } from './profiles/generic';
 import type { Building, BuildingKind, Hours, Point } from './types';
 
 /**
@@ -14,39 +16,20 @@ export const MAP_W = BLOCK_COLS * BLOCK + ROAD;
 export const MAP_H = BLOCK_ROWS * BLOCK + ROAD;
 const LOT = BLOCK - ROAD; // 10
 
-type BlockUse =
-  | { kind: 'homes' }
-  | { kind: Exclude<BuildingKind, 'home'>; name: string }
-  | { kind: 'split'; top: { kind: Exclude<BuildingKind, 'home'>; name: string }; bottom: { kind: Exclude<BuildingKind, 'home'>; name: string } };
+type BlockUse = { kind: 'homes' } | { kind: 'slot'; slot: BuildingSlot } | { kind: 'split'; top: BuildingSlot; bottom: BuildingSlot };
 
 const H: BlockUse = { kind: 'homes' };
+const S = (slot: BuildingSlot): BlockUse => ({ kind: 'slot', slot });
 
-/** Town layout, one entry per block (rows x cols). */
+/** Town layout, one entry per block (rows x cols). Profiles give each slot its name and hours. */
 const LAYOUT: BlockUse[][] = [
-  [H, H, { kind: 'park', name: 'Central Park' }, { kind: 'gym', name: 'Pulse Gym' }, H, H],
-  [
-    H,
-    { kind: 'school', name: 'Maple School' },
-    { kind: 'office', name: 'Northgate Offices' },
-    { kind: 'hospital', name: 'St. Mercy Hospital' },
-    { kind: 'clinic', name: 'Eastside Clinic' },
-    H,
-  ],
-  [
-    H,
-    { kind: 'supermarket', name: 'FreshMart' },
-    { kind: 'police', name: 'Police Station' },
-    { kind: 'office', name: 'Central Tower' },
-    {
-      kind: 'split',
-      top: { kind: 'office', name: 'Tech Hub' },
-      bottom: { kind: 'cafe', name: 'Corner Café' },
-    },
-    H,
-  ],
-  [H, { kind: 'cafe', name: 'Bean There Café' }, { kind: 'clinic', name: 'Westside Clinic' }, { kind: 'park', name: 'Lakeside Park' }, H, H],
+  [H, H, S('parkNorth'), S('gym'), H, H],
+  [H, S('school'), S('officesNorth'), S('hospital'), S('clinicEast'), H],
+  [H, S('supermarket'), S('police'), S('officesCentral'), { kind: 'split', top: 'officesEast', bottom: 'cafeCorner' }, H],
+  [H, S('cafeWest'), S('clinicWest'), S('parkSouth'), H, H],
 ];
 
+/** Fallback hours by kind, used when a profile gives none for a slot. */
 export const OPENING_HOURS: Record<BuildingKind, Hours | 'always'> = {
   home: 'always',
   hospital: 'always',
@@ -67,9 +50,15 @@ export class TownMap {
   readonly height = MAP_H;
   readonly buildings: Building[] = [];
   private routeCache = new Map<string, Point[]>();
+  private readonly slots = new Map<BuildingSlot, Building>();
 
-  constructor() {
+  constructor(readonly profile: TownProfile = genericProfile) {
     this.build();
+  }
+
+  /** The building in a layout slot. */
+  slot(s: BuildingSlot): Building {
+    return this.slots.get(s)!;
   }
 
   isRoad(x: number, y: number): boolean {
@@ -85,7 +74,9 @@ export class TownMap {
     return this.buildings[id];
   }
 
-  isOpen(b: Building, minuteOfDay: number): boolean {
+  /** Open at this minute of the day (and, if given, on this weekday, 0 = Monday)? */
+  isOpen(b: Building, minuteOfDay: number, weekday?: number): boolean {
+    if (weekday !== undefined && b.days && !b.days[weekday]) return false;
     if (b.hours === 'always') return true;
     const { start, end } = b.hours;
     return start <= end ? minuteOfDay >= start && minuteOfDay < end : minuteOfDay >= start || minuteOfDay < end;
@@ -165,19 +156,28 @@ export class TownMap {
     return simplify(out);
   }
 
-  private add(kind: BuildingKind, name: string, x: number, y: number, w: number, h: number, entrance: Point): void {
-    this.buildings.push({
+  private add(kind: BuildingKind, name: string, x: number, y: number, w: number, h: number, entrance: Point, slot?: BuildingSlot): void {
+    const spec = slot ? this.profile.buildings[slot] : undefined;
+    const b: Building = {
       id: this.buildings.length,
       kind,
-      name,
+      name: spec?.name ?? name,
       x,
       y,
       w,
       h,
       entrance,
-      hours: OPENING_HOURS[kind],
+      hours: spec?.hours ?? OPENING_HOURS[kind],
       outdoor: kind === 'park',
-    });
+    };
+    if (spec?.days) b.days = spec.days;
+    if (spec?.waitMinutes) b.waitMinutes = spec.waitMinutes;
+    this.buildings.push(b);
+    if (slot) this.slots.set(slot, b);
+  }
+
+  private addSlot(slot: BuildingSlot, x: number, y: number, w: number, h: number, entrance: Point): void {
+    this.add(SLOT_KIND[slot], slot, x, y, w, h, entrance, slot);
   }
 
   private build(): void {
@@ -193,15 +193,17 @@ export class TownMap {
               const hx = x0 + qx * 5 + (qx === 0 ? 0 : 1);
               const hy = y0 + qy * 5 + (qy === 0 ? 0 : 1);
               const entrance = { x: qx === 0 ? x0 - 1 : x0 + LOT, y: hy + 2 };
-              const street = qx === 0 ? STREETS_V[c] : STREETS_V[c + 1];
-              this.add('home', `${houseNo++} ${street} St`, hx, hy, 4, 4, entrance);
+              const streetNo = qx === 0 ? c : c + 1;
+              const no = houseNo++;
+              const name = this.profile.homeName ? this.profile.homeName(no, streetNo) : `${no} ${STREETS_V[streetNo]} St`;
+              this.add('home', name, hx, hy, 4, 4, entrance);
             }
           }
         } else if (use.kind === 'split') {
-          this.add(use.top.kind, use.top.name, x0, y0, LOT, 5, { x: x0 + 5, y: y0 - 1 });
-          this.add(use.bottom.kind, use.bottom.name, x0, y0 + 5, LOT, 5, { x: x0 + 5, y: y0 + LOT });
+          this.addSlot(use.top, x0, y0, LOT, 5, { x: x0 + 5, y: y0 - 1 });
+          this.addSlot(use.bottom, x0, y0 + 5, LOT, 5, { x: x0 + 5, y: y0 + LOT });
         } else {
-          this.add(use.kind, use.name, x0, y0, LOT, LOT, { x: x0 + 5, y: y0 + LOT });
+          this.addSlot(use.slot, x0, y0, LOT, LOT, { x: x0 + 5, y: y0 + LOT });
         }
       }
     }

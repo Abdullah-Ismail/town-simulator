@@ -18,11 +18,23 @@ Other commands:
 | Command | What it does |
 | --- | --- |
 | `npm test` | Headless tests for the simulation |
-| `npm run sim -- --days 30 --seed 7` | Run the town without graphics and print a daily health summary |
+| `npm run sim -- --days 30 --seed 7` | Run the town without graphics and print a daily health summary (add `--profile iraq --month 9`) |
+| `npm run calibrate -- --profile iraq` | Compare a profile's generated towns with its real-world targets |
 | `npm run bridge -- --adapter ehealth --days 14` | Run the town against a real app through its adapter and write a results report (see below) |
 | `npm run build` | Type check and build a static site into `dist/` |
 
-URL options: `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app).
+URL options: `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app), `?profile=iraq` (Iraqi town), `?month=9` (start in September, for the seasons).
+
+## Town profiles
+
+The same engine can stand in for different real places. A **profile** (`src/sim/profiles/`) sets who lives in the town, the working week, opening hours, staffing, chronic disease rates and seasonal illness:
+
+| Profile | What it is |
+| --- | --- |
+| `generic` (default) | The original neutral town, Monday to Friday week. |
+| `iraq` | A neighbourhood in an Iraqi city, calibrated to the 2024 census, the MoH/WHO STEPS 2015 survey, the 2021 Labour Force Survey and WHO workforce data: Friday-Saturday weekend, public PHC centre on government hours, doctors' private evening clinics, double-shift school, winter flu and late-summer diarrhoea. Every figure and its source is in [docs/calibration.md](docs/calibration.md). |
+
+To add a country, copy `src/sim/profiles/iraq.ts`, change the numbers, list it in `src/sim/profiles/index.ts` and document the sources. Adapters can pick a default profile; the e-health adapter uses `iraq`.
 
 ## What's in phase 1
 
@@ -40,7 +52,9 @@ src/
   sim/                 Pure simulation, no rendering (runs in tests and Node too)
     world.ts           The main loop: time, movement, needs, illness, care
     map.ts             Town layout, buildings, road pathfinding
-    population.ts      Households, jobs, shifts, sleep times
+    population.ts      Builds residents from a profile; sleep times
+    profile.ts         TownProfile interface and helpers
+    profiles/          generic.ts, iraq.ts (one file per place)
     health.ts          Diseases, contagion and recovery
     events.ts          Event bus: every notable thing is a typed SimEvent
     behavior/
@@ -116,7 +130,7 @@ Then run the bridge here. What happens in a run:
 - **App users** (picked by tech-savviness) run the symptom checker when they feel sick or worse, and book the earliest free slot when it says to see a doctor. They cancel if they recover or end up in hospital first.
 - **Everyone else** who goes to a clinic is booked at the front desk.
 - **Doctors** complete the visit and add a diagnosis and, where it fits, a prescription. Hospital admissions are checked in as emergencies by an ER doctor.
-- **Chronic patients** log vitals weekly and request one medication refill. App users check their notifications in the evening.
+- **Chronic patients** log vitals weekly and request one medication refill. Sim doctors clear their refill queue at 11:00 and 13:00 on PHC working days (Sunday to Thursday): they approve, unless the patient is in a chronic flare (then they ask for a review visit), and send about 5% back for routine review. App users check their notifications in the evening.
 - **Report**: symptom checker advice vs. what each illness really needed (the town knows), waits for a slot, booking failures, app users vs. non-users, doctor-side results, and every API route's calls, errors and response times.
 
 The app's AI symptom checker needs an Anthropic key, so for now a rule-based stand-in triages from the same inputs (felt severity 1-10, symptoms, history). The report says which one was used.

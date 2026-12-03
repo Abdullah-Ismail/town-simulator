@@ -31,6 +31,17 @@ export class Rng {
     return items[Math.floor(this.next() * items.length)];
   }
 
+  /** Pick a value with probability proportional to its weight. */
+  weighted<T>(options: readonly (readonly [T, number])[]): T {
+    const total = options.reduce((a, [, w]) => a + w, 0);
+    let x = this.next() * total;
+    for (const [v, w] of options) {
+      x -= w;
+      if (x < 0) return v;
+    }
+    return options[options.length - 1][0];
+  }
+
   shuffle<T>(items: T[]): T[] {
     for (let i = items.length - 1; i > 0; i--) {
       const j = Math.floor(this.next() * (i + 1));

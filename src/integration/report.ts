@@ -9,6 +9,8 @@ export interface RunInfo {
   adapterName: string;
   days: number;
   seed: number;
+  profile: string;
+  profileName: string;
   baseUrl: string;
   baseDate: string;
   residents: number;
@@ -170,7 +172,7 @@ th{font-weight:600;color:var(--muted)}
 li{margin:4px 0}
 </style></head><body><main>
 <h1>${esc(r.run.adapterName)} in the town</h1>
-<p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·
+<p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · ${esc(r.run.profileName)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·
 sim day 1 = ${esc(r.run.baseDate.slice(0, 10))} on the app's calendar · ${esc(r.run.baseUrl)} · ran in ${esc(Math.round(r.run.wallSeconds))} s</p>
 ${sections.join('\n')}
 </main></body></html>`;
