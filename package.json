@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sim": "tsx scripts/headless.ts"
+    "sim": "tsx scripts/headless.ts",
+    "bridge": "tsx scripts/bridge.ts"
   },
   "dependencies": {
     "phaser": "3.90.0"

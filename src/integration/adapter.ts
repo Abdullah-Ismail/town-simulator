@@ -1,0 +1,62 @@
+import type { AppPlugin } from '../sim/plugins/plugin';
+import type { World } from '../sim/world';
+import type { ApiClient } from './http';
+
+/**
+ * An adapter connects one real app under test to the town.
+ *
+ * The town's `AppPlugin` interface (src/sim/plugins/plugin.ts) says how an app
+ * reacts to residents. An adapter adds what a *real* app needs around that:
+ * connecting to it, linking residents to accounts, waiting for its network
+ * calls, and reporting results. Each app gets its own folder under
+ * src/adapters/ and is listed in src/adapters/index.ts.
+ *
+ * Lifecycle, driven by `runAdapter` (src/integration/runner.ts):
+ *   1. `connect(ctx)`  check the app is reachable, load what it needs
+ *   2. `plugin(ctx)`   return the AppPlugin; the runner installs it on the world
+ *   3. each sim hour   world.advance(60), then `await flush()`
+ *   4. `report(ctx)`   app-specific findings and HTML sections
+ */
+export interface AdapterContext {
+  world: World;
+  /** Shared HTTP client; its call log feeds the generic "App health" section. */
+  client: ApiClient;
+  /** Command-line options (`--name value`), for adapter-specific settings. */
+  options: Record<string, string>;
+  /** Real-world time of sim minute 0, for apps that work with real dates. */
+  baseDate: Date;
+  log: (line: string) => void;
+}
+
+export interface AdapterReport {
+  /** Plain-language findings shown first. */
+  findings: string[];
+  /** Extra HTML sections (already escaped). */
+  sections: { title: string; html: string }[];
+  /** Raw data saved in the JSON output. */
+  data: unknown;
+}
+
+export interface AppAdapter {
+  id: string;
+  name: string;
+  description: string;
+  /** Default base URL of the app under test. */
+  defaultUrl: string;
+  /** HTTP client settings (session cookie name, login path...). */
+  http?: Omit<ConstructorParameters<typeof ApiClient>[0], 'baseUrl'>;
+  /** Longest run the adapter supports, in sim days. */
+  maxDays?: number;
+  connect(ctx: AdapterContext): Promise<void>;
+  plugin(ctx: AdapterContext): AppPlugin;
+  /** Wait for queued network work. */
+  flush(): Promise<void>;
+  /** Residents who could use the app at all (e.g. old enough for an account). Used to compare users with non-users. */
+  isEligible?(resident: Readonly<import('../sim/types').Resident>): boolean;
+  /** One short status line for the end of each sim day. */
+  dailyStatus?(ctx: AdapterContext): string;
+  /** Called before the first and after the last sim hour, e.g. to snapshot app totals. */
+  beforeRun?(ctx: AdapterContext): Promise<void>;
+  afterRun?(ctx: AdapterContext): Promise<void>;
+  report(ctx: AdapterContext): AdapterReport;
+}
