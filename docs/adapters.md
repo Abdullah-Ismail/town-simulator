@@ -19,9 +19,10 @@ The town can test any app that has an HTTP API. Each app gets an **adapter**: a 
 2. In `connect`, check the app is reachable and load anything you need (accounts, places). Throw an `Error` with a helpful message if it is not ready.
 3. In `plugin`, return an `AppPlugin`. In its hooks, push network work onto a `TaskQueue` keyed by resident id, and use a `Session` per account.
 4. Return the queue's `flush()` from the adapter's `flush`.
-5. In `report`, return findings (plain sentences), HTML sections and raw data.
-6. Add the factory to `ADAPTERS` in `src/adapters/index.ts`.
-7. Run `npm run bridge -- --adapter <id> --days 7`.
+5. Optionally set `defaultProfile` to the town profile the app should be tested in (for example `'iraq'`); `--profile` overrides it.
+6. In `report`, return findings (plain sentences), HTML sections and raw data.
+7. Add the factory to `ADAPTERS` in `src/adapters/index.ts`.
+8. Run `npm run bridge -- --adapter <id> --days 7`.
 
 ## Skeleton
 

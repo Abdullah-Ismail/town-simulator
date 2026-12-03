@@ -1,7 +1,7 @@
 import type { Brain, BrainContext, Decision, KeyMoment } from './behavior/brain';
 import { blockAt } from './behavior/plan';
 import { RuleBrain } from './behavior/ruleBrain';
-import { Clock, MINUTES_PER_DAY } from './clock';
+import { Clock, MINUTES_PER_DAY, dayOfYear } from './clock';
 import { EventBus, type SimEvent } from './events';
 import {
   DISCHARGE,
@@ -18,14 +18,24 @@ import {
 import { TownMap } from './map';
 import { PluginRegistry, type AppAdvice, type AppPlugin, type PluginAPI } from './plugins/plugin';
 import { generatePopulation } from './population';
+import { seasonFactor, type TownProfile } from './profile';
+import { profileById } from './profiles';
 import { Rng, hash01 } from './rng';
 import type { Activity, Building, DiseaseId, Point, Resident } from './types';
 
 export interface WorldConfig {
   seed?: number;
   population?: number;
-  /** Sim minute to start at (default Monday 06:00). */
+  /** Sim minute to start at (default 06:00 on day 0). */
   startMinute?: number;
+  /** Town profile (or its id): population, working week, hours, staffing, seasons. Default 'generic'. */
+  profile?: TownProfile | string;
+  /** Weekday of sim day 0, 0 = Monday ... 6 = Sunday. Default Monday. */
+  startWeekday?: number;
+  /** Calendar month of sim day 0 (0 = January), for the seasons. Default: the profile's. */
+  startMonth?: number;
+  /** Day of the month of sim day 0 (1-based). Default 1. */
+  startDayOfMonth?: number;
   brain?: Brain;
   plugins?: AppPlugin[];
 }
@@ -66,6 +76,7 @@ export class World {
   readonly counters: Counters = { illnesses: 0, recoveries: 0, clinicVisits: 0, admissions: 0, discharges: 0, appUses: 0 };
   brain: Brain;
   readonly seed: number;
+  readonly profile: TownProfile;
 
   private readonly fallbackBrain = new RuleBrain();
   private lastMinute: number;
@@ -76,10 +87,15 @@ export class World {
   constructor(cfg: WorldConfig = {}) {
     this.seed = cfg.seed ?? 42;
     this.rng = new Rng(this.seed);
-    this.map = new TownMap();
-    this.residents = generatePopulation(this.map, this.rng, cfg.population ?? 100);
+    this.profile = typeof cfg.profile === 'string' || cfg.profile === undefined ? profileById(cfg.profile) : cfg.profile;
+    this.map = new TownMap(this.profile);
+    this.residents = generatePopulation(this.map, this.rng, cfg.population ?? 100, this.profile);
     this.brain = cfg.brain ?? this.fallbackBrain;
-    this.clock = new Clock(cfg.startMinute ?? 6 * 60);
+    this.clock = new Clock(
+      cfg.startMinute ?? 6 * 60,
+      cfg.startWeekday ?? 0,
+      dayOfYear(cfg.startMonth ?? this.profile.defaultStartMonth, cfg.startDayOfMonth ?? 1),
+    );
     this.lastMinute = this.clock.minute;
 
     const world = this;
@@ -167,6 +183,9 @@ export class World {
       rng: this.rng,
       day: this.clock.day,
       weekday: this.clock.weekday,
+      restDay: this.profile.restDays.includes(this.clock.weekday),
+      month: this.clock.month,
+      profile: this.profile,
       minuteOfDay: this.clock.minuteOfDay,
       consultApps: (r, moment) => this.consultApps(r, moment),
     };
@@ -284,9 +303,11 @@ export class World {
       this.emit({ type: 'hospital.admitted', residentId: r.id, disease: r.illness?.disease ?? 'cold', severity: r.illness?.severity ?? 0 });
       if (r.illness) treat(r, 1);
     } else if (b.kind === 'clinic' && r.care.clinicId === b.id && r.care.atClinicUntil === null) {
-      const wait = this.isStaffed(b) ? 0 : 60;
+      // Waiting room time (profile, from the catchment's load) plus the consultation.
+      const queue = b.waitMinutes ? this.rng.int(b.waitMinutes[0], b.waitMinutes[1]) : 0;
+      const wait = queue + (this.isStaffed(b) ? 0 : 60);
       r.care.atClinicUntil = now + this.rng.int(25, 50) + wait;
-    } else if (b.kind === 'cafe' && (r.activity === 'eating' || r.activity === 'socializing') && this.rng.chance(0.004)) {
+    } else if (b.kind === 'cafe' && (r.activity === 'eating' || r.activity === 'socializing') && this.rng.chance(0.004 * seasonFactor(this.profile, 'foodPoisoning', this.clock.month))) {
       this.infect(r, 'foodPoisoning', 'activity');
     }
   }
@@ -299,7 +320,7 @@ export class World {
 
   private nearestOpenClinic(r: Resident): Building | undefined {
     const m = this.clock.minuteOfDay;
-    const open = this.map.byKind('clinic').filter((c) => this.map.isOpen(c, m));
+    const open = this.map.byKind('clinic').filter((c) => this.map.isOpen(c, m, this.clock.weekday));
     const home = this.map.center(this.map.get(r.homeId));
     return open.sort((a, b) => dist(this.map.center(a), home) - dist(this.map.center(b), home))[0];
   }
@@ -389,12 +410,14 @@ export class World {
       }
     }
 
-    // Background illness, injuries and chronic flare-ups.
+    // Background illness (scaled by season), injuries and chronic flare-ups.
+    const month = this.clock.month;
+    const seasonal = (['cold', 'flu', 'gastro'] as DiseaseId[]).map((d) => [d, seasonFactor(this.profile, d, month)] as const);
     for (const r of this.residents) {
       if (r.illness) continue;
       const sus = susceptibility(r);
-      for (const d of ['cold', 'flu', 'gastro'] as DiseaseId[]) {
-        if (canCatch(r, d, now) && this.rng.chance((DISEASES[d].backgroundPerDay / 24) * sus)) {
+      for (const [d, season] of seasonal) {
+        if (canCatch(r, d, now) && this.rng.chance((DISEASES[d].backgroundPerDay / 24) * sus * season)) {
           this.infect(r, d, 'background');
           break;
         }

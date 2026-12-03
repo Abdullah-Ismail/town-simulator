@@ -1,7 +1,7 @@
 /**
  * Run the town against a live app through one of its adapters.
  *
- *   npm run bridge -- --adapter ehealth --days 7 --seed 42 [--url http://localhost:3000]
+ *   npm run bridge -- --adapter ehealth --days 7 --seed 42 [--url http://localhost:3000] [--profile iraq]
  *   npm run bridge -- --list
  *
  * Any other `--name value` pairs are passed to the adapter.
@@ -28,7 +28,7 @@ if (args.list || !args.adapter) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> [--days 7] [--seed 42] [--url <base url>]');
+  console.log('\nUsage: npm run bridge -- --adapter <id> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq]');
   process.exit(args.adapter ? 0 : args.list ? 0 : 1);
 }
 
@@ -38,8 +38,8 @@ if (!make) {
   process.exit(1);
 }
 
-const { adapter: _a, days, seed, url, out, ...rest } = args;
-runAdapter(make(), { days: Number(days ?? 7), seed: Number(seed ?? 42), url, outDir: out, options: rest })
+const { adapter: _a, days, seed, url, out, profile, ...rest } = args;
+runAdapter(make(), { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, outDir: out, options: rest })
   .then(({ report, files }) => {
     console.log('\nWhat stood out:');
     for (const f of report.findings) console.log(`  - ${f}`);

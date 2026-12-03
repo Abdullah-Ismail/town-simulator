@@ -8,6 +8,8 @@ import { buildRunReport, runReportHtml, type RunReport } from './report';
 export interface RunOptions {
   days: number;
   seed: number;
+  /** Town profile id; defaults to the adapter's, then 'generic'. */
+  profile?: string;
   url?: string;
   outDir?: string;
   /** Adapter-specific `--name value` options. */
@@ -25,12 +27,21 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   if (adapter.maxDays && opts.days > adapter.maxDays) throw new Error(`${adapter.name} supports runs of up to ${adapter.maxDays} sim days.`);
   const t0 = Date.now();
   const today = new Date();
+  // Sim day 1 starts at midnight tomorrow on the app's calendar. The town uses
+  // the same weekday and month, so weekends, clinic days and seasons line up.
+  const baseDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const world = new World({
+    seed: opts.seed,
+    profile: opts.profile ?? adapter.defaultProfile,
+    startWeekday: (baseDate.getDay() + 6) % 7,
+    startMonth: baseDate.getMonth(),
+    startDayOfMonth: Math.min(28, baseDate.getDate()),
+  });
   const ctx: AdapterContext = {
-    world: new World({ seed: opts.seed }),
+    world,
     client: new ApiClient({ baseUrl: opts.url ?? adapter.defaultUrl, ...adapter.http }),
     options: opts.options ?? {},
-    // Sim day 1 starts at midnight tomorrow on the app's calendar.
-    baseDate: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1),
+    baseDate,
     log,
   };
 
@@ -39,7 +50,8 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   ctx.world.installPlugin(plugin);
   const eligible = ctx.world.residents.filter((r) => adapter.isEligible?.(r) ?? true);
   const appUsers = ctx.world.residents.filter((r) => r.apps.includes(plugin.id)).length;
-  log(`${adapter.name} at ${ctx.client.baseUrl}: ${eligible.length} residents could use it, ${appUsers} do. Sim day 1 = ${ctx.baseDate.toDateString()}\n`);
+  log(`${adapter.name} at ${ctx.client.baseUrl}: ${eligible.length} residents could use it, ${appUsers} do. Sim day 1 = ${ctx.baseDate.toDateString()}`);
+  log(`Town profile: ${world.profile.name}\n`);
 
   await adapter.beforeRun?.(ctx);
   for (let d = 0; d < opts.days; d++) {
@@ -62,6 +74,8 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
       adapterName: adapter.name,
       days: opts.days,
       seed: opts.seed,
+      profile: world.profile.id,
+      profileName: world.profile.name,
       baseUrl: ctx.client.baseUrl,
       baseDate: ctx.baseDate.toISOString(),
       residents: ctx.world.residents.length,
