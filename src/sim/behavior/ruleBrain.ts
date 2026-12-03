@@ -9,10 +9,10 @@ export class RuleBrain implements Brain {
   readonly id = 'rules';
 
   planDay(r: Resident, ctx: BrainContext): PlanBlock[] {
-    const { map, rng, weekday } = ctx;
+    const { map, rng, weekday, profile } = ctx;
     const home = r.homeId;
     const p = new PlanBuilder('home', home);
-    const weekend = weekday >= 5;
+    const weekend = ctx.restDay;
     const pickId = (kind: Parameters<typeof map.byKind>[0]) => rng.pick(map.byKind(kind)).id;
     const park = () => pickId('park');
 
@@ -37,10 +37,14 @@ export class RuleBrain implements Brain {
       }
     }
 
+    // 2b. Second job (e.g. a doctor's private evening clinic).
+    const job2 = r.secondJob;
+    if (job2 && job2.shift.days[weekday]) p.fill(job2.shift.start, job2.shift.end, 'working', job2.workId);
+
     // 3. Meals at home when there is time.
     p.placeIfFree([r.wake + 10, r.wake + 30], 20, 'eating', home);
-    p.placeIfFree([hm(12, 30), hm(13), hm(14)], 40, 'eating', home);
-    p.placeIfFree([hm(18, 30), hm(19, 30), hm(17, 30), hm(20, 30)], 45, 'eating', home);
+    p.placeIfFree(profile.routine.lunch, 40, 'eating', home);
+    p.placeIfFree(profile.routine.dinner, 45, 'eating', home);
 
     // 4. Leisure, sports and errands.
     const a = r.traits.activeness;

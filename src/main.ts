@@ -10,8 +10,10 @@ const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 42);
 const population = Number(params.get('pop') ?? 100);
 const apps = params.get('apps') === 'none' ? [] : [symptomChecker];
+const profile = params.get('profile') ?? undefined;
+const month = params.has('month') ? Number(params.get('month')) - 1 : undefined;
 
-const world = new World({ seed, population, plugins: apps });
+const world = new World({ seed, population, profile, startMonth: month, plugins: apps });
 const ctl = new SimController(world);
 if (params.has('speed')) ctl.speed = Number(params.get('speed'));
 

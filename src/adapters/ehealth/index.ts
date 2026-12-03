@@ -29,6 +29,8 @@ export function createEHealthAdapter(): AppAdapter {
     description: 'Patient portal and doctor dashboard (Next.js + Postgres), used through its HTTP API by residents paired with Al-Rafidain accounts.',
     defaultUrl: process.env.EHEALTH_URL ?? 'http://localhost:3000',
     http: { sessionCookie: 'ehealth_token' },
+    // The app is built for Iraq's Ministry of Health, so test it in an Iraqi town.
+    defaultProfile: 'iraq',
     // Bookings must fit in the app's 30-day slot window.
     maxDays: 25,
 

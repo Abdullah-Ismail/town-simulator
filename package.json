@@ -11,6 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/headless.ts",
+    "calibrate": "tsx scripts/calibration.ts",
     "bridge": "tsx scripts/bridge.ts"
   },
   "dependencies": {

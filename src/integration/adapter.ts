@@ -45,6 +45,8 @@ export interface AppAdapter {
   defaultUrl: string;
   /** HTTP client settings (session cookie name, login path...). */
   http?: Omit<ConstructorParameters<typeof ApiClient>[0], 'baseUrl'>;
+  /** Town profile id to run with unless `--profile` says otherwise (see src/sim/profiles). */
+  defaultProfile?: string;
   /** Longest run the adapter supports, in sim days. */
   maxDays?: number;
   connect(ctx: AdapterContext): Promise<void>;

@@ -21,7 +21,7 @@ export const ACTIVITY_LABELS: Record<Activity, string> = {
 };
 
 export const OCCUPATION_LABELS: Record<Occupation, string> = {
-  none: 'Toddler',
+  none: 'Young child',
   student: 'Student',
   doctor: 'Doctor',
   nurse: 'Nurse',
@@ -33,6 +33,7 @@ export const OCCUPATION_LABELS: Record<Occupation, string> = {
   trainer: 'Gym trainer',
   retired: 'Retired',
   homemaker: 'Homemaker',
+  unemployed: 'Looking for work',
 };
 
 export const fullName = (r: Resident) => `${r.firstName} ${r.lastName}`;
