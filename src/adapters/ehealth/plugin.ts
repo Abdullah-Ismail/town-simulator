@@ -3,7 +3,7 @@ import { TaskQueue } from '../../integration/queue';
 import type { KeyMoment } from '../../sim/behavior/brain';
 import { MINUTES_PER_DAY } from '../../sim/clock';
 import type { TimedEvent } from '../../sim/events';
-import { DISEASES } from '../../sim/health';
+import { DISEASES, HOSPITAL, SICK_LEAVE } from '../../sim/health';
 import type { TownMap } from '../../sim/map';
 import type { AppAdvice, AppPlugin, PluginAPI } from '../../sim/plugins/plugin';
 import { Rng } from '../../sim/rng';
@@ -29,8 +29,10 @@ export interface TriageRecord {
   disease: DiseaseId;
   severityNow: number;
   peak: number;
-  /** What the illness really needed (from where it peaks). */
+  /** What the resident needed at the moment of the check (from their severity then). */
   trueNeed: CareNeed;
+  /** What the illness eventually needed (from where it peaks); unknowable at onset. */
+  eventualNeed: CareNeed;
   urgency: Urgency;
   recommend: CareNeed;
   /** The symptom report the app's checker takes as input. */
@@ -207,11 +209,42 @@ export function careSpec(disease: DiseaseId, r: Readonly<Resident>): CareSpec {
   return FLARE[r.chronic[0] ?? ''] ?? { icd: 'R69', description: 'Flare-up of a chronic condition' };
 }
 
-/** What the illness really needed, judged from where it peaks. */
-export function trueNeed(ill: Pick<Illness, 'peak' | 'disease'>): CareNeed {
-  if (ill.peak >= 0.7) return 'hospital';
-  if (ill.peak >= 0.35 || ill.disease === 'sprain' || ill.disease === 'chronicFlare') return 'clinic';
+function needAt(severity: number, disease: DiseaseId): CareNeed {
+  if (severity >= HOSPITAL) return 'hospital';
+  if (severity >= SICK_LEAVE || disease === 'sprain' || disease === 'chronicFlare') return 'clinic';
   return 'rest';
+}
+
+/** What the resident needs right now, judged from their current severity. */
+export function needNow(ill: Pick<Illness, 'severity' | 'disease'>): CareNeed {
+  return needAt(ill.severity, ill.disease);
+}
+
+/** What the illness will eventually need, judged from where it peaks. */
+export function eventualNeed(ill: Pick<Illness, 'peak' | 'disease'>): CareNeed {
+  return needAt(ill.peak, ill.disease);
+}
+
+/** Symptoms a patient would add once an illness turns serious (red flags). */
+const SEVERE_SYMPTOMS: Record<DiseaseId, string[]> = {
+  cold: ['high fever'],
+  flu: ['high fever over 39.5 C', 'shortness of breath', 'chest pain when breathing'],
+  gastro: ['unable to keep fluids down', 'dizziness when standing', 'very little urine'],
+  foodPoisoning: ['unable to keep fluids down', 'blood in stool', 'dizziness when standing'],
+  sprain: ['cannot put any weight on it', 'foot looks deformed'],
+  chronicFlare: [],
+};
+const FLARE_SEVERE: Record<string, string[]> = {
+  hypertension: ['severe headache', 'blurred vision', 'chest tightness'],
+  diabetes: ['extreme thirst', 'confusion', 'vomiting'],
+  asthma: ['wheezing at rest', 'cannot speak in full sentences', 'reliever inhaler not helping'],
+};
+
+function reportedSymptoms(r: Readonly<Resident>, ill: Pick<Illness, 'severity' | 'disease'>): string[] {
+  const base = SYMPTOMS[ill.disease].associated;
+  if (ill.severity < 0.6) return base;
+  const extra = ill.disease === 'chronicFlare' ? FLARE_SEVERE[r.chronic[0] ?? ''] ?? [] : SEVERE_SYMPTOMS[ill.disease];
+  return [...base, ...extra];
 }
 
 /**
@@ -229,7 +262,7 @@ export function standInTriage(r: Readonly<Resident>, ill: Illness, rng: Rng): { 
     location: s.location,
     duration: hours < 24 ? `${hours} hours` : `${Math.round(hours / 24)} days`,
     severity: score,
-    associatedSymptoms: s.associated,
+    associatedSymptoms: reportedSymptoms(r, ill),
     history,
   };
   let urgency: Urgency = score >= 8 ? 'emergency' : score >= 6 ? 'high' : score >= 4 ? 'medium' : 'low';
@@ -316,7 +349,8 @@ export class EHealthPlugin implements AppPlugin {
       disease: ill.disease,
       severityNow: ill.severity,
       peak: ill.peak,
-      trueNeed: trueNeed(ill),
+      trueNeed: needNow(ill),
+      eventualNeed: eventualNeed(ill),
       urgency: t.urgency,
       recommend: t.recommend,
       report: t.report,

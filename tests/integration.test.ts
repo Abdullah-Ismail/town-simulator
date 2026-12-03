@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { careSpec, EHealthPlugin, standInTriage, trueNeed } from '../src/adapters/ehealth/plugin';
+import { careSpec, EHealthPlugin, eventualNeed, needNow, standInTriage } from '../src/adapters/ehealth/plugin';
 import { linkFacilities, pairResidents, type RosterDoctor, type RosterPatient } from '../src/adapters/ehealth/roster';
 import type { AppAdapter } from '../src/integration/adapter';
 import { ApiClient, type FetchLike } from '../src/integration/http';
@@ -161,10 +161,17 @@ describe('e-health triage', () => {
   });
 
   it('derives the true need from where the illness peaks', () => {
-    expect(trueNeed(ill('cold', 0.1, 0.2))).toBe('rest');
-    expect(trueNeed(ill('flu', 0.2, 0.5))).toBe('clinic');
-    expect(trueNeed(ill('sprain', 0.2, 0.3))).toBe('clinic');
-    expect(trueNeed(ill('flu', 0.3, 0.85))).toBe('hospital');
+    expect(eventualNeed(ill('cold', 0.1, 0.2))).toBe('rest');
+    expect(eventualNeed(ill('flu', 0.2, 0.5))).toBe('clinic');
+    expect(eventualNeed(ill('sprain', 0.2, 0.3))).toBe('clinic');
+    expect(eventualNeed(ill('flu', 0.3, 0.85))).toBe('hospital');
+  });
+
+  it('scores each check against the need at that moment', () => {
+    expect(needNow(ill('flu', 0.1, 0.9))).toBe('rest');
+    expect(needNow(ill('flu', 0.5, 0.9))).toBe('clinic');
+    expect(needNow(ill('flu', 0.75, 0.9))).toBe('hospital');
+    expect(needNow(ill('sprain', 0.1, 0.3))).toBe('clinic');
   });
 
   it('stand-in fills the same fields as the app\'s symptom-check API and scales with severity', () => {

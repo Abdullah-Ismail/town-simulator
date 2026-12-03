@@ -25,6 +25,8 @@ export interface EHealthSummary {
     aiErrors: number;
     /** The stand-in scored on the same reports (only for app-ai runs). */
     standInSameCases?: TriageScore;
+    /** Scored against what the illness eventually needed (an early-warning view; unknowable at onset). */
+    vsEventual: TriageScore;
   };
   access: {
     attempts: number;
@@ -57,16 +59,17 @@ export interface TriageScore {
   missedHospital: number;
 }
 
-export function scoreTriage(records: readonly TriageRecord[], pick: (t: TriageRecord) => CareNeed): TriageScore {
+export function scoreTriage(records: readonly TriageRecord[], pick: (t: TriageRecord) => CareNeed, truth: (t: TriageRecord) => CareNeed = (t) => t.trueNeed): TriageScore {
   const matrix = Object.fromEntries(NEEDS.map((t) => [t, Object.fromEntries(NEEDS.map((r) => [r, 0]))])) as TriageScore['matrix'];
   let correct = 0;
   let under = 0;
   let over = 0;
   for (const t of records) {
     const rec = pick(t);
-    matrix[t.trueNeed][rec]++;
-    if (rec === t.trueNeed) correct++;
-    else if (RANK[rec] < RANK[t.trueNeed]) under++;
+    const need = truth(t);
+    matrix[need][rec]++;
+    if (rec === need) correct++;
+    else if (RANK[rec] < RANK[need]) under++;
     else over++;
   }
   return {
@@ -100,6 +103,7 @@ export function summarize(m: EHealthMetrics, before: TownTotals | null, after: T
       ...scoreTriage(m.triage, (t) => t.recommend),
       aiErrors: m.triage.filter((t) => t.aiError).length,
       standInSameCases: engine === 'app-ai' ? scoreTriage(m.triage, (t) => t.standIn.recommend) : undefined,
+      vsEventual: scoreTriage(m.triage, (t) => t.recommend, (t) => t.eventualNeed ?? t.trueNeed),
     },
     access: {
       attempts: m.bookings.length,
@@ -145,6 +149,11 @@ export function findings(s: EHealthSummary): string[] {
         `On the same symptom reports the rule-based stand-in would have matched ${pct(si.accuracy)} (${si.underTriage} under-triaged, ${si.overTriage} over-triaged, ${si.missedHospital} hospital-level cases missed).`,
       );
     }
+    const ev = s.triage.vsEventual;
+    if (ev.matrix.hospital.rest + ev.matrix.hospital.clinic + ev.matrix.hospital.hospital > 0) {
+      const total = ev.matrix.hospital.rest + ev.matrix.hospital.clinic + ev.matrix.hospital.hospital;
+      out.push(`Early warning: of ${total} checks for illnesses that would later need hospital care, ${ev.matrix.hospital.hospital} were already sent to hospital and ${ev.matrix.hospital.clinic} to a clinic at the time of the check.`);
+    }
     if (s.triage.aiErrors) out.push(`The app's AI checker failed on ${s.triage.aiErrors} checks; the stand-in's answer was used for those.`);
   }
   if (s.access.waitHours) {
@@ -185,7 +194,7 @@ export function ehealthReport(m: EHealthMetrics, before: TownTotals | null, afte
     {
       title: 'Symptom checker vs. what residents really needed',
       html: ai
-        ? `<p>Triage by the app's own AI checker (POST /api/assistant/symptom-check). Urgency maps to advice as low → rest, medium/high → clinic, emergency → hospital. Rows are the real need (from where each illness peaked); columns are what the checker recommended.</p>${matrixTable(s.triage.matrix)}` +
+        ? `<p>Triage by the app's own AI checker (POST /api/assistant/symptom-check). Urgency maps to advice as low → rest, medium/high → clinic, emergency → hospital. Rows are what the resident needed at the time of the check (from their severity then); columns are what the checker recommended.</p>${matrixTable(s.triage.matrix)}` +
           (s.triage.standInSameCases
             ? `<p>The rule-based stand-in on exactly the same reports, for comparison:</p>${matrixTable(s.triage.standInSameCases.matrix)}`
             : '') +
@@ -195,7 +204,7 @@ export function ehealthReport(m: EHealthMetrics, before: TownTotals | null, afte
                 missed.map((t) => [t.disease, t.report.severity, t.report.duration, t.report.history || '–', t.urgency, t.ai?.recommendation ?? t.aiError ?? '–']),
               )}`
             : '')
-        : `<p>Triage by the rule-based stand-in (the app's AI checker is off; run with <code>--triage ai</code> to use it). Rows are the real need (from where each illness peaked); columns are what the checker recommended.</p>${matrixTable(s.triage.matrix)}`,
+        : `<p>Triage by the rule-based stand-in (the app's AI checker is off; run with <code>--triage ai</code> to use it). Rows are what the resident needed at the time of the check (from their severity then); columns are what the checker recommended.</p>${matrixTable(s.triage.matrix)}`,
     },
     {
       title: 'Booking and access',
