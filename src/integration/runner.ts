@@ -82,6 +82,7 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
       eligible: eligible.length,
       appUsers,
       wallSeconds: (Date.now() - t0) / 1000,
+      healthOutcomes: adapter.healthOutcomes ?? true,
     },
     calls: ctx.client.calls,
     events: ctx.world.bus.history,

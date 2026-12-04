@@ -27,6 +27,7 @@ npm run sim -- --days 30 --profile iraq      # headless daily summary
 npm run calibrate -- --profile iraq          # profile vs real-world targets
 npm run bridge -- --adapter ehealth --days 14 --seed 42             # drive the real e-health app
 npm run bridge -- --adapter ehealth --days 14 --triage ai           # use the app's real AI symptom checker
+npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7   # any app, via journeys (start the sample shop first)
 ```
 
 The bridge needs the e-health app running at http://localhost:3000 with `SIM_MODE=true` and the town seed loaded (`npm run db:migrate && npm run db:seed && npm run db:seed-town` in that repo). Reports go to `results/` (git-ignored). `--triage ai` sends symptom checks to the app's `/api/assistant/symptom-check`, which uses Claude, or Gemini when the app has `AI_PROVIDER=gemini`; it costs API credits.
@@ -37,6 +38,8 @@ The bridge needs the e-health app running at http://localhost:3000 with `SIM_MOD
 - `src/integration/` generic app-testing layer: adapter interface, HTTP client with per-resident sessions, lockstep runner, shared report sections.
 - `src/adapters/ehealth/` the e-health adapter (roster pairing, plugin behaviour, report).
 - `src/render/`, `src/ui/` Phaser scene and side panel.
+- `src/integration/journeys.ts` `defineAppTest`: the quick way to test any web app with journeys; `templates/adapter.ts.txt` + `scripts/new-test.ts` scaffold one; `examples/sample-shop/` is a worked example.
+- `skills/town-tester/SKILL.md` the Claude skill that uses all of the above to test someone else's app.
 - How to add an adapter: [docs/adapters.md](docs/adapters.md).
 
 ## Rules for working here

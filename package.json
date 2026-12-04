@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/headless.ts",
     "calibrate": "tsx scripts/calibration.ts",
-    "bridge": "tsx scripts/bridge.ts"
+    "bridge": "tsx scripts/bridge.ts",
+    "new-test": "tsx scripts/new-test.ts"
   },
   "dependencies": {
     "phaser": "3.90.0"

@@ -47,6 +47,8 @@ export interface AppAdapter {
   http?: Omit<ConstructorParameters<typeof ApiClient>[0], 'baseUrl'>;
   /** Town profile id to run with unless `--profile` says otherwise (see src/sim/profiles). */
   defaultProfile?: string;
+  /** Show the "app users vs. non-users" health comparison (default true). Turn off for apps that are not about health. */
+  healthOutcomes?: boolean;
   /** Longest run the adapter supports, in sim days. */
   maxDays?: number;
   connect(ctx: AdapterContext): Promise<void>;

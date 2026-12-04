@@ -2,6 +2,19 @@
 
 The town can test any app that has an HTTP API. Each app gets an **adapter**: a small folder that says how residents use that app. Everything else (running the town in lockstep with the app, logging in, queuing calls, timing them, writing the report) is shared.
 
+## The quick way: journeys
+
+For most web apps you don't need the pieces below. Describe what people do with the app as **journeys** of named steps and `defineAppTest` (`src/integration/journeys.ts`) builds the adapter: accounts and logins per resident (cookie or bearer token), when each journey happens, which step people got stuck on, and the report.
+
+```bash
+npm run new-test -- --app ../my-app --name "My app" --url http://localhost:3000   # writes ../my-app/town-test/adapter.ts
+npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
+```
+
+The adapter file can live in the app's own repo; its default export receives the tester kit. A worked example with a sample app is in `examples/sample-shop/`, and the full guide (written for Claude, as a skill) is [skills/town-tester/SKILL.md](../skills/town-tester/SKILL.md).
+
+Use the lower-level pieces below when an app needs more control, as the e-health adapter does (paired seeded accounts, doctors acting on what patients did, ground-truth scoring).
+
 ## The pieces
 
 | File | What it gives you |

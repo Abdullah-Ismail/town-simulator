@@ -21,9 +21,24 @@ Other commands:
 | `npm run sim -- --days 30 --seed 7` | Run the town without graphics and print a daily health summary (add `--profile iraq --month 9`) |
 | `npm run calibrate -- --profile iraq` | Compare a profile's generated towns with its real-world targets |
 | `npm run bridge -- --adapter ehealth --days 14` | Run the town against a real app through its adapter and write a results report (see below) |
+| `npm run new-test -- --app ../my-app --name "My app"` | Write a starter test (journeys) for any web app, see below |
 | `npm run build` | Type check and build a static site into `dist/` |
 
 URL options: `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app), `?profile=iraq` (Iraqi town), `?month=9` (start in September, for the seasons).
+
+## Test your own app (town tester)
+
+Any web app with an HTTP API can be tested by the town: residents sign up, log in and use it over days, and the report says what worked, where people got stuck and which calls failed. Describe what people do as **journeys** in one file kept in the app's repo:
+
+```bash
+npm run new-test -- --app ../my-app --name "My app" --url http://localhost:3000
+# edit ../my-app/town-test/adapter.ts, start the app with a test database, then
+npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
+```
+
+Try it on the sample: `node examples/sample-shop/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7`. It finds the shop's two planted bugs.
+
+This is also packaged as a Claude skill, [skills/town-tester/SKILL.md](skills/town-tester/SKILL.md): ask Claude to "test my app with the town tester" and it reads the app, writes the journeys, runs the town and reports back.
 
 ## Town profiles
 

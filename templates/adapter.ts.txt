@@ -1,0 +1,53 @@
+/**
+ * Town tester adapter for __NAME__.
+ *
+ * The town simulator loads this file and drives the app with ~100 simulated
+ * residents. Each journey below is one thing a person does with the app,
+ * written as named steps. Run it from the simulator folder with:
+ *
+ *   npm run bridge -- --adapter-file "__FILE__" --days 7
+ *
+ * Edit the journeys to match the app's real API. Keep randomness on actor.rng
+ * so runs stay reproducible.
+ */
+import type { TownTesterKit } from '__KIT__';
+
+export default function ({ defineAppTest }: TownTesterKit) {
+  return defineAppTest({
+    id: '__ID__',
+    name: '__NAME__',
+    description: 'What the app does, in one line.',
+    defaultUrl: '__URL__',
+    healthPath: '/',
+    // How residents log in. Cookie sessions: { loginPath, sessionCookie }.
+    // Token logins: { loginPath, auth: 'bearer' }. Plain JSON answers (no
+    // { success, data } envelope) need unwrap: (json, res) => ({ ok: res.ok, data: json, error: res.ok ? undefined : `HTTP ${res.status}` }).
+    http: {
+      loginPath: '/api/login',
+      auth: 'bearer',
+      loginBody: (email: string, password: string) => ({ email, password }),
+    },
+
+    journeys: [
+      {
+        name: 'Sign up',
+        description: 'A new user creates an account.',
+        once: true,
+        async run(a) {
+          await a.step('Create account', () => a.anon.post('/api/signup', '/api/signup', { name: a.name, email: a.email, password: a.password }));
+          await a.step('Log in', async () => ({ ok: await a.session.login(), status: 200, error: a.session.lastLoginError }));
+        },
+      },
+      {
+        name: 'Daily use',
+        description: 'A signed-up user opens the app and looks around.',
+        after: 'Sign up',
+        perDay: 1,
+        hours: [8, 22],
+        async run(a) {
+          await a.step('Open home', () => a.session.get('/api/me', '/api/me'));
+        },
+      },
+    ],
+  });
+}
