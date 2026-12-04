@@ -64,7 +64,10 @@ export function createEHealthAdapter(): AppAdapter {
         baseDate: ctx.baseDate,
         password: ctx.options.password ?? process.env.EHEALTH_PASSWORD ?? 'password123',
         seed: Number(ctx.options.seed ?? 7),
+        // --triage ai uses the app's own Claude-powered checker (costs API credits).
+        triage: ctx.options.triage === 'ai' || ctx.options.triage === 'app-ai' ? 'app-ai' : 'stand-in',
       });
+      if (plugin.triageEngine === 'app-ai') ctx.log("Symptom checks go to the app's AI checker (POST /api/assistant/symptom-check).");
       return plugin;
     },
 

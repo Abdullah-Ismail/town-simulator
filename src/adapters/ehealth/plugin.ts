@@ -3,7 +3,7 @@ import { TaskQueue } from '../../integration/queue';
 import type { KeyMoment } from '../../sim/behavior/brain';
 import { MINUTES_PER_DAY } from '../../sim/clock';
 import type { TimedEvent } from '../../sim/events';
-import { DISEASES } from '../../sim/health';
+import { DISEASES, HOSPITAL, SICK_LEAVE } from '../../sim/health';
 import type { TownMap } from '../../sim/map';
 import type { AppAdvice, AppPlugin, PluginAPI } from '../../sim/plugins/plugin';
 import { Rng } from '../../sim/rng';
@@ -12,17 +12,27 @@ import type { FacilityLink, RosterDoctor, RosterPatient } from './roster';
 
 export type Urgency = 'low' | 'medium' | 'high' | 'emergency';
 export type CareNeed = 'rest' | 'clinic' | 'hospital';
+/** Who triages: the rule-based stand-in, or the app's own AI checker over its API. */
+export type TriageEngine = 'stand-in' | 'app-ai';
 
 /** One use of the symptom checker, with the sim's ground truth beside it. */
 export interface TriageRecord {
+  engine: TriageEngine;
+  /** The stand-in's verdict on the same report, kept for side-by-side comparison. */
+  standIn: { urgency: Urgency; recommend: CareNeed };
+  /** Set when the app's AI checker failed; the stand-in verdict was used instead. */
+  aiError?: string;
+  ai?: { shouldSeekCare: boolean; recommendation: string; conditions: string[]; specialist: string };
   residentId: number;
   simMinute: number;
   moment: KeyMoment['kind'];
   disease: DiseaseId;
   severityNow: number;
   peak: number;
-  /** What the illness really needed (from where it peaks). */
+  /** What the resident needed at the moment of the check (from their severity then). */
   trueNeed: CareNeed;
+  /** What the illness eventually needed (from where it peaks); unknowable at onset. */
+  eventualNeed: CareNeed;
   urgency: Urgency;
   recommend: CareNeed;
   /** The symptom report the app's checker takes as input. */
@@ -99,6 +109,22 @@ export interface EHealthPluginOptions {
   concurrency?: number;
   /** Every doctor in the app; they review their refill queue during PHC hours. */
   doctors?: RosterDoctor[];
+  /** 'app-ai' calls the app's POST /api/assistant/symptom-check (needs ANTHROPIC_API_KEY in the app). */
+  triage?: TriageEngine;
+}
+
+/** The app's SymptomCheckResult. */
+interface AppSymptomResult {
+  possibleConditions: { name: string; probability: number; description: string }[];
+  urgencyLevel: Urgency;
+  recommendation: string;
+  suggestedSpecialist: string;
+  shouldSeekCare: boolean;
+}
+
+/** How a resident acts on the app's urgency level (same mapping as the stand-in). */
+export function careFromUrgency(u: Urgency): CareNeed {
+  return u === 'emergency' ? 'hospital' : u === 'low' ? 'rest' : 'clinic';
 }
 
 /** Iraqi public PHCs work Sunday to Thursday; doctors clear refills late morning and before closing. */
@@ -183,11 +209,42 @@ export function careSpec(disease: DiseaseId, r: Readonly<Resident>): CareSpec {
   return FLARE[r.chronic[0] ?? ''] ?? { icd: 'R69', description: 'Flare-up of a chronic condition' };
 }
 
-/** What the illness really needed, judged from where it peaks. */
-export function trueNeed(ill: Pick<Illness, 'peak' | 'disease'>): CareNeed {
-  if (ill.peak >= 0.7) return 'hospital';
-  if (ill.peak >= 0.35 || ill.disease === 'sprain' || ill.disease === 'chronicFlare') return 'clinic';
+function needAt(severity: number, disease: DiseaseId): CareNeed {
+  if (severity >= HOSPITAL) return 'hospital';
+  if (severity >= SICK_LEAVE || disease === 'sprain' || disease === 'chronicFlare') return 'clinic';
   return 'rest';
+}
+
+/** What the resident needs right now, judged from their current severity. */
+export function needNow(ill: Pick<Illness, 'severity' | 'disease'>): CareNeed {
+  return needAt(ill.severity, ill.disease);
+}
+
+/** What the illness will eventually need, judged from where it peaks. */
+export function eventualNeed(ill: Pick<Illness, 'peak' | 'disease'>): CareNeed {
+  return needAt(ill.peak, ill.disease);
+}
+
+/** Symptoms a patient would add once an illness turns serious (red flags). */
+const SEVERE_SYMPTOMS: Record<DiseaseId, string[]> = {
+  cold: ['high fever'],
+  flu: ['high fever over 39.5 C', 'shortness of breath', 'chest pain when breathing'],
+  gastro: ['unable to keep fluids down', 'dizziness when standing', 'very little urine'],
+  foodPoisoning: ['unable to keep fluids down', 'blood in stool', 'dizziness when standing'],
+  sprain: ['cannot put any weight on it', 'foot looks deformed'],
+  chronicFlare: [],
+};
+const FLARE_SEVERE: Record<string, string[]> = {
+  hypertension: ['severe headache', 'blurred vision', 'chest tightness'],
+  diabetes: ['extreme thirst', 'confusion', 'vomiting'],
+  asthma: ['wheezing at rest', 'cannot speak in full sentences', 'reliever inhaler not helping'],
+};
+
+function reportedSymptoms(r: Readonly<Resident>, ill: Pick<Illness, 'severity' | 'disease'>): string[] {
+  const base = SYMPTOMS[ill.disease].associated;
+  if (ill.severity < 0.6) return base;
+  const extra = ill.disease === 'chronicFlare' ? FLARE_SEVERE[r.chronic[0] ?? ''] ?? [] : SEVERE_SYMPTOMS[ill.disease];
+  return [...base, ...extra];
 }
 
 /**
@@ -205,7 +262,7 @@ export function standInTriage(r: Readonly<Resident>, ill: Illness, rng: Rng): { 
     location: s.location,
     duration: hours < 24 ? `${hours} hours` : `${Math.round(hours / 24)} days`,
     severity: score,
-    associatedSymptoms: s.associated,
+    associatedSymptoms: reportedSymptoms(r, ill),
     history,
   };
   let urgency: Urgency = score >= 8 ? 'emergency' : score >= 6 ? 'high' : score >= 4 ? 'medium' : 'low';
@@ -258,11 +315,15 @@ export class EHealthPlugin implements AppPlugin {
   private doctorTurn = 0;
 
   constructor(options: EHealthPluginOptions) {
-    this.opts = { password: 'password123', concurrency: 6, doctors: [], ...options };
+    this.opts = { password: 'password123', concurrency: 6, doctors: [], triage: 'stand-in', ...options };
     for (const [rid, p] of options.pairs) this.residentByPatient.set(p.id, rid);
     this.rng = new Rng(options.seed ?? 7);
     this.sessions = new SessionPool(options.client, () => this.opts.password);
     this.queue = new TaskQueue(this.opts.concurrency);
+  }
+
+  get triageEngine(): TriageEngine {
+    return this.opts.triage;
   }
 
   /** Real-world time for a sim minute. */
@@ -279,19 +340,32 @@ export class EHealthPlugin implements AppPlugin {
   onKeyMoment(r: Readonly<Resident>, moment: KeyMoment, api: PluginAPI): AppAdvice | void {
     const ill = moment.illness;
     const t = standInTriage(r, ill, this.rng);
-    this.metrics.triage.push({
+    const record: TriageRecord = {
+      engine: this.opts.triage,
+      standIn: { urgency: t.urgency, recommend: t.recommend },
       residentId: r.id,
       simMinute: api.now,
       moment: moment.kind,
       disease: ill.disease,
       severityNow: ill.severity,
       peak: ill.peak,
-      trueNeed: trueNeed(ill),
+      trueNeed: needNow(ill),
+      eventualNeed: eventualNeed(ill),
       urgency: t.urgency,
       recommend: t.recommend,
       report: t.report,
-    });
+    };
+    this.metrics.triage.push(record);
     const label = DISEASES[ill.disease].label;
+
+    if (this.opts.triage === 'app-ai') {
+      // The hook is synchronous and the AI answers over the network, so the
+      // resident decides this moment on their own; the app's answer drives the booking.
+      const now = api.now;
+      this.enqueue(r.id, () => this.aiTriage(r, record, now, label, api));
+      return;
+    }
+
     api.emit({ type: 'app.used', residentId: r.id, appId: this.id, detail: `${label}: urgency ${t.urgency}, recommends ${t.recommend}` });
 
     if (t.recommend === 'clinic' && !this.bookings.has(r.id)) {
@@ -352,6 +426,29 @@ export class EHealthPlugin implements AppPlugin {
   }
 
   // ------------------------------------------------------------- app flows
+
+  /** Run the app's real AI symptom checker on the resident's report, then act on it. */
+  private async aiTriage(r: Readonly<Resident>, record: TriageRecord, simMinute: number, label: string, api: PluginAPI): Promise<void> {
+    const res = await this.patient(r).post<AppSymptomResult>('/api/assistant/symptom-check', '/api/assistant/symptom-check', record.report);
+    if (res.ok && res.data?.urgencyLevel) {
+      const d = res.data;
+      record.urgency = d.urgencyLevel;
+      record.recommend = careFromUrgency(d.urgencyLevel);
+      record.ai = {
+        shouldSeekCare: d.shouldSeekCare,
+        recommendation: d.recommendation,
+        conditions: d.possibleConditions.map((c) => `${c.name} (${Math.round(c.probability * 100)}%)`),
+        specialist: d.suggestedSpecialist,
+      };
+    } else {
+      record.aiError = `${res.status}: ${res.error ?? 'no result'}`;
+    }
+    api.emit({ type: 'app.used', residentId: r.id, appId: this.id, detail: `${label}: AI urgency ${record.urgency}, recommends ${record.recommend}${record.aiError ? ' (AI failed, stand-in used)' : ''}` });
+    if (record.recommend === 'clinic' && !this.bookings.has(r.id)) {
+      const clinic = this.nearestClinic(r);
+      if (clinic) await this.book(r, clinic, simMinute, 'app');
+    }
+  }
 
   private async book(r: Readonly<Resident>, clinic: FacilityLink, simMinute: number, via: 'app' | 'front-desk'): Promise<Booking | null> {
     const patient = this.patient(r);

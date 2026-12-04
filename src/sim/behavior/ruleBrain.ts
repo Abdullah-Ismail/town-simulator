@@ -80,9 +80,9 @@ export class RuleBrain implements Brain {
   decide(r: Resident, moment: KeyMoment, ctx: BrainContext): Decision {
     const ill = moment.illness;
     const label = DISEASES[ill.disease].label.toLowerCase();
-    if (ill.severity >= HOSPITAL) return { action: 'hospital', reason: `severe ${label}` };
-
+    // App users check their app even when they feel very ill; it can't talk them out of hospital.
     const advice = ctx.consultApps(r, moment);
+    if (ill.severity >= HOSPITAL) return { action: 'hospital', reason: `severe ${label}` };
     if (advice.some((a) => a.recommend === 'hospital')) return { action: 'hospital', reason: `app advised hospital (${label})` };
 
     let score = ill.severity + r.traits.healthConsciousness * 0.4 + r.chronic.length * 0.1;
