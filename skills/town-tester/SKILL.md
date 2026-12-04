@@ -1,0 +1,126 @@
+---
+name: town-tester
+description: Test a web app by letting a simulated town of ~100 residents use it for days, then report what worked, where people got stuck and which API calls failed. Use when someone asks to test their app with the town tester or with simulated users.
+---
+
+# Town tester
+
+The town simulator (https://github.com/Abdullah-Ismail/town-simulator) is a seeded, agent-based town of about 100 residents with homes, jobs, daily routines and illnesses. This skill makes those residents use **the user's app** over its HTTP API, hour by hour, for a number of simulated days, and turns what happened into a plain-language report.
+
+What you write is one file in the user's project, `town-test/adapter.ts`: a list of **journeys** (things a person does with the app, as named steps). The simulator does the rest: accounts, logins, timing, lockstep with the app, and the report.
+
+Works for: web apps and backends with an HTTP/JSON API that you can run locally. Not for: apps with no API (pure mobile/desktop UI), or anything you can only reach in production.
+
+## Ground rules
+
+- **Never point the town at production or real user data.** It creates dozens of accounts, orders, messages and so on. Use a local or staging copy with a throwaway database. If only production exists, stop and tell the user.
+- Residents are rule-based: a run costs nothing beyond the app's own costs. If the app itself calls a paid API (AI, SMS, payments), say so before running and prefer the app's test/console mode.
+- Don't commit secrets. If the app needs keys, they stay in its git-ignored `.env`.
+- Talk to the user in plain language; they read the report, not the adapter.
+
+## 1. Get the simulator
+
+Use an existing copy if there is one (`TOWN_SIM_DIR`, or `~/.town-tester/town-simulator`); otherwise clone it:
+
+```bash
+git clone --depth 1 https://github.com/Abdullah-Ismail/town-simulator ~/.town-tester/town-simulator
+cd ~/.town-tester/town-simulator && npm install          # Node 20+
+```
+
+If it is already there, `git pull` first. Below, `$SIM` means that folder.
+
+## 2. Understand the app
+
+Read the app before writing anything:
+
+- **How to run it locally**, and its port. Prefer a dev/test mode with a fresh database and any seed script.
+- **Its API**: route files (`app/api/**`, `routes/`, controllers), an OpenAPI/Swagger file, or tests that call the API. Note method, path, body and what a success looks like.
+- **Login**: cookie session (`Set-Cookie` on a login route) or a token in the login answer (`{ token }`, `{ accessToken }`)? Sign-up route and its rules (password length, required fields)?
+- **Answer shape**: plain JSON, or wrapped like `{ success, data, error }`? (Both work by default; see the cheat sheet.)
+- **Who the users are**: customers vs. staff/admins. Staff need seeded accounts; customers can usually sign up.
+
+Then list 3 to 6 journeys real people would do, with who does them and when. Example for a shop: Sign up (once), Weekly shop (0.3 a day, 9 to 21), Quick morning purchase (7 to 11), Ask for help (when sick). Include the main money/value path end to end. Tell the user the list in one or two sentences and carry on unless they object.
+
+## 3. Write the adapter
+
+```bash
+cd $SIM
+npm run new-test -- --app <path to the app> --name "App name" --url http://localhost:<port>
+```
+
+This writes `<app>/town-test/adapter.ts` with a working skeleton. Replace the journeys with the ones you listed, using the app's real routes. Keep it to the API; don't import the app's code.
+
+### Cheat sheet
+
+```ts
+export default function ({ defineAppTest }: TownTesterKit) {
+  return defineAppTest({
+    id: 'shop', name: 'Shop', description: 'One line.',
+    defaultUrl: 'http://localhost:4100',
+    healthPath: '/',                                   // any HTTP answer = app is up
+    http: {
+      loginPath: '/api/login',
+      auth: 'bearer',                                  // or omit + sessionCookie: 'sid' for cookie logins
+      loginBody: (email, password) => ({ email, password }),
+      // headers: { 'x-api-key': process.env.APP_KEY ?? '' },
+    },
+    eligible: (r) => r.age >= 16,                      // who could use it (default 16+)
+    // adoption: (r, rng) => rng.chance(0.3 + 0.5 * r.traits.techSavvy),
+    // email: (r) => ..., password: (r) => ...,        // defaults: first.last.<id>@town.test / Town-<id>-pass1!
+    // setup: async (ctx, shared) => { ... },          // once before the run, e.g. load reference data
+    journeys: [
+      { name: 'Sign up', once: true, async run(a) {
+          await a.step('Create account', () => a.anon.post('/api/signup', '/api/signup', { name: a.name, email: a.email, password: a.password }));
+          await a.step('Log in', async () => ({ ok: await a.session.login(), status: 200, error: a.session.lastLoginError }));
+      } },
+      { name: 'Buy', after: 'Sign up', perDay: 0.3, hours: [9, 21], async run(a) {
+          const items = await a.step('Browse', () => a.anon.get<Item[]>('/api/items', '/api/items'), (xs) => xs.length > 0 || 'nothing listed');
+          const it = a.rng.pick(items);
+          await a.step('Add to basket', () => a.session.post('/api/cart', '/api/cart', { id: it.id }));
+          await a.step('Pay', () => a.session.post('/api/checkout', '/api/checkout', {}));
+      } },
+    ],
+  });
+}
+```
+
+- **When a journey runs**: `once` (as early as possible), `perDay` (average per day, spread over `hours`, default 8 to 22), `during: ['shopping' | 'working' | 'home' | ...]` (only while doing that), `onSick` (when the resident starts feeling ill), `after: '<journey>'` (only once that one has worked for this resident), `who: (r) => ...` (e.g. `r.occupation === 'doctor'`). Residents never act while asleep or in hospital.
+- **Steps**: `a.step(name, () => call, expect?)` fails on an HTTP error or when `expect` returns false/a reason string; the first failed step ends the journey and becomes "where people got stuck". `a.check(name, ok, reason)` checks something without a call. `a.skip(reason)` ends early without counting as stuck (nothing to do today).
+- **Calls**: `a.session.get/post/put/patch/delete(route, path, body)` as the logged-in resident; `a.anon.*` without logging in. `route` groups calls in the report, so use the pattern (`/api/orders/:id`), and the real `path`.
+- **The resident**: `a.name`, `a.email`, `a.resident.age`, `.occupation`, `.sex`, `.traits.techSavvy`, `.illness`, `.activity`; `a.memory` (kept between that resident's journeys, e.g. their order ids); `a.shared` (everyone, filled in `setup`); `a.now` (time on the app's calendar). Use `a.rng` (seeded) for choices, never `Math.random`.
+- **Answer shapes**: `{ success, data, error }` envelopes and plain JSON both work. For anything else add `unwrap: (json, res) => ({ ok: res.ok, data: json, error: res.ok ? undefined : String((json as any)?.message ?? res.status) })` to `http`.
+- **Staff accounts** (doctors, admins, shop staff): seed them in the app's test data and use `email`/`password` or a `who` filter, or log in with `ctx.client.session(user, pass)` in `setup`.
+
+## 4. Run it
+
+Start the app with a fresh test database, then from `$SIM`:
+
+```bash
+npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 1      # smoke test
+npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 7 --seed 42
+```
+
+Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `results/`).
+
+After the smoke test, fix the **adapter**, not the app, if you see:
+- "The test code itself threw errors": a bug in your journeys.
+- Every journey stuck at login/sign-up: wrong `loginPath`, `auth`, body fields or password rules; check `lastLoginError` and the app's logs.
+- "Nobody did ...": its `hours`, `during`, `who` or `after` never match.
+- 404s on routes you guessed: re-read the app's routes.
+
+Restart the app with a clean database before each full run, so accounts from the last run don't collide.
+
+## 5. Report back
+
+The run prints the key findings and writes `results/<id>-<time>.html` (for people) and `.json` (all numbers). Read them, then tell the user, briefly and in plain words:
+
+1. **What worked**: journeys with a high success rate.
+2. **Where people got stuck**: for each failing journey, the step, how often, and the error. Then open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
+3. **API health**: routes with errors, and slow ones (the report flags any route whose 95th percentile is over 1 s).
+4. **Next step**: offer to fix the bugs found and rerun the same seed to confirm.
+
+Give them the HTML report file. Keep `town-test/adapter.ts` in their project so they can rerun it after changes; `results/` should not be committed.
+
+## Example
+
+`$SIM/examples/sample-shop/` is a tiny shop app with two planted bugs and its finished adapter. `node examples/sample-shop/server.mjs` then `npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7` finds both: checkout crashes for baskets over 40.00 ("Pay", HTTP 500) and bread runs out and is never restocked ("Add to basket", out of stock).

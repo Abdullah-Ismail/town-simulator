@@ -17,6 +17,8 @@ export interface RunInfo {
   eligible: number;
   appUsers: number;
   wallSeconds: number;
+  /** Whether the health comparison section is shown. */
+  healthOutcomes?: boolean;
 }
 
 export interface GroupOutcome {
@@ -120,9 +122,13 @@ export function buildRunReport(args: {
       .slice(0, 3)
       .map((x) => `${x.route} (${x.errors}: ${x.topError})`);
     findings.push(`${api.errors} of ${api.calls} API calls failed. Most: ${worst.join('; ')}.`);
-  } else {
+  } else if (api.calls) {
     findings.push(`All ${api.calls} API calls succeeded.`);
+  } else {
+    findings.push('The app received no API calls. Check that residents adopt the app and that its journeys can start.');
   }
+  const slow = api.byRoute.filter((x) => x.calls >= 5 && x.p95 > 1000).slice(0, 3);
+  if (slow.length) findings.push(`Slow: ${slow.map((x) => `${x.route} (95% under ${(x.p95 / 1000).toFixed(1)} s)`).join('; ')}.`);
   return { run: args.run, findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
 }
 
@@ -144,7 +150,9 @@ export function runReportHtml(r: RunReport): string {
   const sections = [
     `<h2>What stood out</h2><ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     ...r.adapter.sections.map((s) => `<h2>${esc(s.title)}</h2>${s.html}`),
-    `<h2>Outcomes: app users vs. non-users</h2>
+    r.run.healthOutcomes === false
+      ? ''
+      : `<h2>Outcomes: app users vs. non-users</h2>
      <p>Only residents who could use the app (${esc(r.run.eligible)}) are compared.</p>
      ${htmlTable(
        ['Group', 'Residents', 'Illnesses', 'Hospital stays per 100 illnesses', 'Clinic visits per 100 illnesses', 'Sick hours per illness'],

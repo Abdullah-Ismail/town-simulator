@@ -2,12 +2,21 @@
  * Run the town against a live app through one of its adapters.
  *
  *   npm run bridge -- --adapter ehealth --days 7 --seed 42 [--url http://localhost:3000] [--profile iraq]
+ *   npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
  *   npm run bridge -- --list
+ *
+ * --adapter-file loads an adapter kept outside this repo (for example in the
+ * app's own folder). Its default export is an AppAdapter, or a function that
+ * receives the tester kit ({ defineAppTest, htmlTable, ... }) and returns one.
  *
  * Any other `--name value` pairs are passed to the adapter.
  * Writes results/<adapter>-<time>.html and .json.
  */
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ADAPTERS } from '../src/adapters';
+import type { AppAdapter } from '../src/integration/adapter';
+import { kit } from '../src/integration/journeys';
 import { runAdapter } from '../src/integration/runner';
 
 const args: Record<string, string> = {};
@@ -22,24 +31,32 @@ for (let i = 2; i < process.argv.length; i++) {
   }
 }
 
-if (args.list || !args.adapter) {
+if (args.list || (!args.adapter && !args['adapter-file'])) {
   console.log('Adapters:');
   for (const [id, make] of Object.entries(ADAPTERS)) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq]');
-  process.exit(args.adapter ? 0 : args.list ? 0 : 1);
+  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--out <folder>]');
+  process.exit(args.list ? 0 : 1);
 }
 
-const make = ADAPTERS[args.adapter];
-if (!make) {
-  console.error(`Unknown adapter "${args.adapter}". Try --list.`);
-  process.exit(1);
+async function loadAdapter(): Promise<AppAdapter> {
+  if (args['adapter-file']) {
+    const mod = await import(pathToFileURL(resolve(args['adapter-file'])).href);
+    const exp = mod.default?.default ?? mod.default ?? mod.adapter;
+    const adapter = typeof exp === 'function' ? await exp(kit) : exp;
+    if (!adapter || typeof adapter.plugin !== 'function') throw new Error(`${args['adapter-file']} must export default an adapter, or a function (kit) => adapter.`);
+    return adapter;
+  }
+  const make = ADAPTERS[args.adapter];
+  if (!make) throw new Error(`Unknown adapter "${args.adapter}". Try --list.`);
+  return make();
 }
 
-const { adapter: _a, days, seed, url, out, profile, ...rest } = args;
-runAdapter(make(), { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, outDir: out, options: rest })
+const { adapter: _a, 'adapter-file': _f, days, seed, url, out, profile, ...rest } = args;
+loadAdapter()
+  .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, outDir: out, options: rest }))
   .then(({ report, files }) => {
     console.log('\nWhat stood out:');
     for (const f of report.findings) console.log(`  - ${f}`);

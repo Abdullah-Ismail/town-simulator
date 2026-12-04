@@ -8,7 +8,9 @@
  *
  * Apps differ in how they log in and wrap responses, so both are options.
  * The defaults fit a JSON API that answers `{ success, data, error }` and
- * sets a session cookie on `POST /api/auth/login`.
+ * sets a session cookie on `POST /api/auth/login`. Apps that answer the login
+ * with a token instead set `auth: 'bearer'`; the token is then sent as
+ * `Authorization: Bearer <token>`.
  */
 
 export interface CallRecord {
@@ -39,6 +41,20 @@ export interface ApiClientOptions {
   loginBody?: (username: string, password: string) => unknown;
   /** Turn a parsed JSON body into ok / data / error. */
   unwrap?: (json: unknown, res: Response) => { ok: boolean; data?: unknown; error?: string };
+  /** How a logged-in session proves who it is: the login's cookie (default) or a bearer token from the login's body. */
+  auth?: 'cookie' | 'bearer';
+  /** Bearer mode: pull the token out of the (unwrapped) login response. Default: token, accessToken or access_token. */
+  tokenFrom?: (data: unknown) => string | undefined;
+  /** Headers sent with every request (e.g. an API key). */
+  headers?: Record<string, string>;
+}
+
+/** Finds a token in common login response shapes. */
+export function defaultTokenFrom(data: unknown): string | undefined {
+  const d = data as Record<string, unknown> | undefined;
+  if (!d || typeof d !== 'object') return undefined;
+  for (const k of ['token', 'accessToken', 'access_token', 'jwt']) if (typeof d[k] === 'string') return d[k] as string;
+  return undefined;
 }
 
 /** `{ success, data, error }` envelope; falls back to the raw body. */
@@ -65,6 +81,9 @@ export class ApiClient {
       loginPath: '/api/auth/login',
       loginBody: (email, password) => ({ email, password }),
       unwrap: envelopeUnwrap,
+      auth: 'cookie',
+      tokenFrom: defaultTokenFrom,
+      headers: {},
       fetch: (u, i) => fetch(u, i),
       ...options,
     };
@@ -74,11 +93,15 @@ export class ApiClient {
     return new Session(this, username, password);
   }
 
-  /** Low-level request. `route` is the pattern used to group calls in the report. */
-  async request<T>(route: string, method: string, path: string, body?: unknown, cookie?: string): Promise<ApiResult<T> & { setCookie?: string }> {
-    const headers: Record<string, string> = { accept: 'application/json' };
+  /**
+   * Low-level request. `route` is the pattern used to group calls in the report.
+   * `auth` is a cookie string ("name=value") or a full header map.
+   */
+  async request<T>(route: string, method: string, path: string, body?: unknown, auth?: string | Record<string, string>): Promise<ApiResult<T> & { setCookie?: string }> {
+    const headers: Record<string, string> = { accept: 'application/json', ...this.options.headers };
     if (body !== undefined) headers['content-type'] = 'application/json';
-    if (cookie) headers.cookie = cookie;
+    if (typeof auth === 'string') headers.cookie = auth;
+    else if (auth) Object.assign(headers, auth);
     const t0 = performance.now();
     let status = 0;
     try {
@@ -107,10 +130,12 @@ export class ApiClient {
   }
 }
 
-/** A logged-in account. Logs in lazily on first use and again if the cookie stops working. */
+/** A logged-in account. Logs in lazily on first use and again if the cookie or token stops working. */
 export class Session {
   private cookie: string | null = null;
   private loggingIn: Promise<boolean> | null = null;
+  /** Why the last login failed, for reports. */
+  lastLoginError: string | undefined;
 
   constructor(
     private readonly client: ApiClient,
@@ -121,10 +146,16 @@ export class Session {
   async login(): Promise<boolean> {
     if (this.cookie) return true;
     this.loggingIn ??= (async () => {
-      const { loginPath, loginBody, sessionCookie } = this.client.options;
+      const { loginPath, loginBody, sessionCookie, auth, tokenFrom } = this.client.options;
       const r = await this.client.request(loginPath, 'POST', loginPath, loginBody(this.username, this.password));
-      const m = r.setCookie?.match(new RegExp(`${sessionCookie}=([^;]+)`));
-      this.cookie = r.ok && m ? `${sessionCookie}=${m[1]}` : null;
+      if (auth === 'bearer') {
+        const token = r.ok ? tokenFrom(r.data) : undefined;
+        this.cookie = token ?? null;
+      } else {
+        const m = r.setCookie?.match(new RegExp(`${sessionCookie}=([^;]+)`));
+        this.cookie = r.ok && m ? `${sessionCookie}=${m[1]}` : null;
+      }
+      this.lastLoginError = this.cookie ? undefined : (r.error ?? (r.ok ? 'login answered without a session' : `HTTP ${r.status}`));
       this.loggingIn = null;
       return this.cookie !== null;
     })();
@@ -132,18 +163,29 @@ export class Session {
   }
 
   async call<T>(route: string, method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
-    if (!(await this.login())) return { ok: false, status: 401, error: `login failed for ${this.username}` };
-    let r = await this.client.request<T>(route, method, path, body, this.cookie!);
+    if (!(await this.login())) return { ok: false, status: 401, error: `login failed for ${this.username}${this.lastLoginError ? ` (${this.lastLoginError})` : ''}` };
+    let r = await this.client.request<T>(route, method, path, body, this.authHeader());
     if (r.status === 401) {
       this.cookie = null;
-      if (await this.login()) r = await this.client.request<T>(route, method, path, body, this.cookie!);
+      if (await this.login()) r = await this.client.request<T>(route, method, path, body, this.authHeader());
     }
     return r;
   }
 
+  /** Forget the login, e.g. after the app logs the user out. */
+  reset(): void {
+    this.cookie = null;
+  }
+
+  private authHeader(): string | Record<string, string> {
+    return this.client.options.auth === 'bearer' ? { authorization: `Bearer ${this.cookie}` } : this.cookie!;
+  }
+
   get = <T>(route: string, path: string) => this.call<T>(route, 'GET', path);
   post = <T>(route: string, path: string, body: unknown) => this.call<T>(route, 'POST', path, body);
+  put = <T>(route: string, path: string, body: unknown) => this.call<T>(route, 'PUT', path, body);
   patch = <T>(route: string, path: string, body?: unknown) => this.call<T>(route, 'PATCH', path, body);
+  delete = <T>(route: string, path: string) => this.call<T>(route, 'DELETE', path);
 }
 
 /** One session per username, created on first use. */
