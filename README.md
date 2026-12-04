@@ -133,7 +133,7 @@ Then run the bridge here. What happens in a run:
 - **Chronic patients** log vitals weekly and request one medication refill. Sim doctors clear their refill queue at 11:00 and 13:00 on PHC working days (Sunday to Thursday): they approve, unless the patient is in a chronic flare (then they ask for a review visit), and send about 5% back for routine review. App users check their notifications in the evening.
 - **Report**: symptom checker advice vs. what each illness really needed (the town knows), waits for a slot, booking failures, app users vs. non-users, doctor-side results, and every API route's calls, errors and response times.
 
-The app's AI symptom checker needs an Anthropic key, so for now a rule-based stand-in triages from the same inputs (felt severity 1-10, symptoms, history). The report says which one was used.
+By default a rule-based stand-in triages from the same inputs the app's checker gets (felt severity 1-10, symptoms, history). Add `--triage ai` to send checks to the app's real AI symptom checker instead (Claude, or Gemini when the app runs with `AI_PROVIDER=gemini`; it uses API credits). The report says which one was used.
 
 ## Simplifications (for now)
 
