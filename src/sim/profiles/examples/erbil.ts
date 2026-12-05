@@ -1,4 +1,4 @@
-import type { BuildingSlot, TownProfile } from '../profile';
+import type { BuildingSlot, TownProfile } from '../../profile';
 import { IRAQ_OPTIONS, iraqOnline, iraqProfile, iraqiTown } from './iraq';
 
 /**

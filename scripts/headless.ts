@@ -1,10 +1,11 @@
 /**
  * Run the town without graphics and print a daily summary.
- *   npm run sim -- --days 30 --seed 7 [--profile iraq] [--month 8]
+ *   npm run sim -- --days 30 --seed 7 [--profile generic|iraq|./my-town.ts] [--month 8]
  * --month is the calendar month of day 1 (1 = January), for the seasons.
  */
 import { symptomChecker } from '../src/sim/plugins/examples/symptomChecker';
 import { World } from '../src/sim/world';
+import { loadProfile } from '../src/integration/loadProfile';
 
 const arg = (name: string, fallback: number) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -12,7 +13,7 @@ const arg = (name: string, fallback: number) => {
 };
 const days = arg('days', 14);
 const pi = process.argv.indexOf('--profile');
-const profile = pi >= 0 ? process.argv[pi + 1] : undefined;
+const profile = await loadProfile(pi >= 0 ? process.argv[pi + 1] : undefined);
 const month = process.argv.includes('--month') ? arg('month', 1) - 1 : undefined;
 const w = new World({ seed: arg('seed', 42), population: arg('pop', 100), profile, startMonth: month, plugins: [symptomChecker] });
 console.log(`${w.profile.name} · starts ${w.clock.label()}\n`);
