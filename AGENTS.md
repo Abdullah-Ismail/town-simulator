@@ -2,7 +2,7 @@
 
 Instructions for AI coding assistants (Claude, ChatGPT/Codex, Gemini, Cursor, Copilot, Windsurf, Aider and others). The first part is how to **test someone's app** with the town tester. The second part is how to **work on this repository**.
 
-The town tester is a seeded simulation of a town of about 100 residents with homes, jobs, daily routines and illnesses. It makes those residents use a web app over its HTTP API for several simulated days, and writes a report: a score out of 100, what to fix first, where people got stuck, which API calls failed, and how users felt. It works for any app with an HTTP/JSON API: shops, booking, learning, health, social, internal tools.
+The town tester is a seeded simulation of a town of about 100 residents with homes, jobs, daily routines and illnesses. It makes those residents use a web app for several simulated days, either **over its HTTP API** or **through its web pages in a real browser** (clicking and typing like people), and writes a report: a score out of 100, what to fix first, where people got stuck, which requests failed, and how users felt. It works for any web app: shops, booking, learning, health, social, internal tools, including sites with no API at all.
 
 ## Part 1: Test an app
 
@@ -21,17 +21,20 @@ The town tester is a seeded simulation of a town of about 100 residents with hom
 npx town-tester init --url http://localhost:3000
 ```
 
-Until the package is published on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester`, or clone the repo and run `node bin/town-tester.mjs`.
+Browser testing (`--browser`, `a.ui`) is new in 0.3.0. If `npx town-tester --help` does not mention `--browser`, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester`, or clone the repo and run `node bin/town-tester.mjs`.
 
 `init` finds the API by itself, in this order:
 
 1. An OpenAPI or Swagger document served by the app (`/openapi.json`, `/api/v1/openapi.json`, `/swagger.json`, `/apispec.json`, `/api-json`, `/docs/json` and others) or kept in its folder.
 2. Otherwise, routes in the code: Next.js (`app/**/route.ts`, `pages/api`), Express, Fastify, Koa, Hono, NestJS, FastAPI, Flask, plain Node `http`. It asks the running app which prefix the routes live under (`/api`, `/api/v1`...).
 3. With the app running, it tries common sign-up, log-in and create bodies until one works, and leaves out lists a normal user may not open (admin-only).
+4. **No API found** (a server-rendered site, a site builder, a learning portal...), or `--browser`: it visits the running site in a real browser, follows links (never "log out" or "delete"), and maps the pages, the forms (fields by their labels) and the buttons people press. When there is a sign-up form it creates one test account and looks around again to find the members-only pages. This needs Playwright in the app's folder: `npm i -D playwright && npx playwright install chromium`.
 
-It writes `town-test/adapter.ts`: sign up, log in, browse the main lists, open one item, create something. Anything it could not confirm is marked `Guessed`. Read the summary it prints and tell the user what was found.
+It writes `town-test/adapter.ts`. For an API: sign up, log in, browse the main lists, open one item, create something; anything it could not confirm is marked `Guessed`. For a website: sign up, look around, search, use each form, press each repeated button (Enrol, Add to basket...), all as browser steps. Read the summary it prints and tell the user what was found.
 
-To see what it finds without writing anything: `npx town-tester detect --url ... --app .`
+To see what it finds without writing anything: `npx town-tester detect --url ... --app .` (add `--browser` to look at the pages).
+
+**API or browser?** Use the API when the app has one and you want speed and load (hundreds of requests a minute). Use the browser when the app has no API, when the screens are what matters (forms, buttons, phone layout, JavaScript errors), or for the main path end to end as people see it. Both can be mixed in one test: any journey can use `a.ui` while others use `a.step`.
 
 ### 2. Run it
 
@@ -40,7 +43,7 @@ npx town-tester run --days 2          # smoke test
 npx town-tester run --days 7 --seed 42
 ```
 
-Options: `--days N` (default 3), `--seed N` (same seed and same app give the same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; pass it to repeat a run exactly), `--strict-order` (one request at a time, fully repeatable), `--scenario rush|holiday|exam-week|load-10x|bad-internet` (stress test; comma-separate several), `--profile generic|iraq|erbil|turkey|./my-town.ts` (where the residents live; `generic` is the default), `--url` (another address), `--out <folder>` (default `town-test/results`).
+Options: `--days N` (default 3; browser tests take about a minute per simulated day), `--seed N` (same seed and same app give the same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; pass it to repeat a run exactly), `--strict-order` (one request at a time, fully repeatable), `--scenario rush|holiday|exam-week|load-10x|bad-internet` (stress test; comma-separate several), `--profile generic|iraq|erbil|turkey|./my-town.ts` (where the residents live; `generic` is the default), `--url` (another address), `--out <folder>` (default `town-test/results`), `--headed` (browser tests: show the browser window to watch the residents), `--browser-concurrency N` (browser tabs at once, default 4).
 
 It prints the score, "Fix these first", what stood out and **hints** for common setup problems, and writes an HTML report (for people) and a JSON report (all numbers).
 
@@ -53,6 +56,7 @@ A first test is a starting point. After the smoke test, fix the **test file**, n
 - 404 on every route: a missing prefix such as `/api`.
 - "Nobody did ...": that journey's `hours`, `during`, `who`, `for` or `after` never match.
 - "The test code itself threw errors": a bug in the journeys.
+- Browser tests: `could not find "X" on /page` usually means the button or field has a different text or label: open the page and use the words a person sees (or a CSS selector). `"X" is on /page but hidden on a phone screen` is a real layout problem, not a test problem. A sign-up that fails on every run after the first often means the accounts already exist: reset the app's test data or change `--seed`.
 
 Then make the test real: replace the generic journeys with the 3 to 6 things real people do with this app, end to end, including the main money or value path (checkout, booking, lesson completed, record shared). Tell the user the list in a sentence or two and carry on unless they object.
 
@@ -95,6 +99,28 @@ export default function ({ defineAppTest, USER_TYPES, staff }: TownTesterKit) {
 - **Answer shapes**: plain JSON and `{ success, data, error }` both work. For others add `unwrap: (json, res) => ({ ok: res.ok, data: json, error: res.ok ? undefined : String(res.status) })` to `http`.
 - **Staff accounts**: seed them in the app's test data and log in with `ctx.client.session(user, pass)` in `setup`, or set `email`/`password`.
 
+### Browser journeys (`a.ui`)
+
+Set `browser: true` in the spec (or `browser: { phones: 0.3, concurrency: 6 }`) and use `a.ui` in journeys. Each call is one step in the report; targets are what a person sees (button or link text, field labels or placeholders), or a CSS selector.
+
+```ts
+{ name: 'Enrol', after: 'Sign up', perDay: 0.3, async run(a) {
+    await a.ui.open('/courses');                                     // like typing the address; fails on an error page
+    await a.ui.fill('Search courses', a.mistake() ? a.ui.typo('first aid') : 'first aid');
+    await a.ui.click('Search');
+    if (await a.ui.sees(/No courses match/)) a.skip('nothing found');
+    await a.ui.clickAny('.course a', 'Open a course');              // one of several matches, at random
+    if (!(await a.ui.has('Enrol'))) a.skip('already enrolled');      // has = on the page at all, even hidden
+    await a.ui.click('Enrol');                                       // submit-like words: some users press twice
+    await a.ui.see('My courses');                                     // fails if the text never shows up
+} },
+```
+
+- Actions: `open(path)`, `click(text)`, `clickAny(text)`, `clickLink()` (a random link on the site, for browsing), `fill(label, value)`, `form({ Label: value, ... }, step?)` (several fields as one step), `select(label, option?)` (random option when left out), `check(label)` (checkbox or radio), `submit()`, `see(text)`. Each takes an optional step name as the last text argument.
+- Questions (no step): `sees(text)` (visible now), `has(text)` (on the page, even hidden), `text()`, `path()`, `typo(text)`. `await a.ui.page()` gives the Playwright page for anything else.
+- A step fails when the page answers an HTTP error, a request it makes gets a server error, or the thing to click or fill never appears. Each resident keeps their own cookies, so logging in once lasts between journeys. About half use a phone-sized screen (`a.device`); the browser asks for the resident's own language first.
+- The report adds **In the browser** (phone vs computer success, JavaScript errors, console errors, broken links, missing files) and **What people saw when they got stuck** (screenshots). Every page and request also shows in the API health table.
+
 ### 4. Report back
 
 Tell the user, briefly and in plain words:
@@ -102,14 +128,14 @@ Tell the user, briefly and in plain words:
 1. **The score** and grade, its "held down because" reason, and the "Fix these first" list.
 2. **What worked**: journeys with a high success rate.
 3. **Where people got stuck**: for each failing journey, the step, how often, and the error. Open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
-4. **API health**: routes with errors, and slow ones.
+4. **API health**: routes with errors, and slow ones. For browser tests also: phone vs computer, JavaScript errors, broken links, and the screenshots of where people got stuck.
 5. **Next step**: offer to fix the bugs and rerun with the "Repeat this run" command plus `--compare-to <first run's .json>`, which shows what got better and anything that got worse.
 
 Give them the HTML report. Keep `town-test/adapter.ts` in their project; don't commit `town-test/results/`.
 
 ### MCP server
 
-For AI tools that use MCP, the same steps are tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide`. Add this server to the tool's MCP settings:
+For AI tools that use MCP, the same steps are tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide`. `detect_api` and `create_test` take `browser: true` to use the web pages. Add this server to the tool's MCP settings:
 
 ```json
 { "mcpServers": { "town-tester": { "command": "npx", "args": ["-y", "town-tester", "mcp"] } } }
@@ -122,7 +148,7 @@ The town is generic by default. `npx town-tester new-profile --name "Lagos, Nige
 ## Part 2: Work on this repository
 
 - Stack: TypeScript, Node 20+, Phaser 3 (browser town), Vite, Vitest. Run TypeScript with `tsx`; there is no build step for the CLI.
-- `npm test` (Vitest, headless), `npm run typecheck`, `npm run dev` (browser town at http://localhost:5173).
-- Layout: `src/sim/` pure simulation, no DOM (`world.ts`, `profiles/`); `src/integration/` the generic app-testing layer (`journeys.ts`, `discover.ts`, `generate.ts`, `probe.ts`, `http.ts`, `runner.ts`, `report.ts`); `src/cli/` the CLI and MCP server; `src/adapters/` app-specific adapters; `src/render/`, `src/ui/` the browser town; `bin/town-tester.mjs` the npx entry point.
+- `npm test` (Vitest, headless; the browser tests run when Playwright and Chromium are installed and are skipped otherwise), `npm run typecheck`, `npm run dev` (browser town at http://localhost:5173).
+- Layout: `src/sim/` pure simulation, no DOM (`world.ts`, `profiles/`); `src/integration/` the generic app-testing layer (`journeys.ts`, `browser.ts` browser residents, `crawl.ts` site explorer and browser-test writer, `discover.ts`, `generate.ts`, `probe.ts`, `http.ts`, `runner.ts`, `report.ts`); `src/cli/` the CLI and MCP server; `src/adapters/` app-specific adapters; `src/render/`, `src/ui/` the browser town; `bin/town-tester.mjs` the npx entry point.
 - Rules: keep the simulator app-agnostic and world-neutral (`generic` is the default town); all randomness goes through the seeded RNG; never commit `.env`, keys or `results/`; user-facing text in plain English; work on a branch and open a pull request into `main`.
 - Read `docs/STATUS.md` for where things stand.

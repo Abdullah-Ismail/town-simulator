@@ -69,7 +69,7 @@ export function scoreRun(tasks: readonly TaskResult[] | undefined, calls: readon
     name: 'No errors',
     score: pct(reliability),
     weight: tried.length ? 0.25 : 0.6,
-    detail: calls.length ? `${calls.length - ok} of ${calls.length} API calls failed` : 'no API calls',
+    detail: calls.length ? `${calls.length - ok} of ${calls.length} requests to the app failed` : 'no requests to the app',
   });
   const answered = calls.filter((c) => c.status > 0);
   const speed = answered.length ? answered.reduce((a, c) => a + (c.ms <= SLOW_MS ? 1 : c.ms <= VERY_SLOW_MS ? 0.5 : 0), 0) / answered.length : 1;

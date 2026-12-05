@@ -1,7 +1,7 @@
 /**
  * town-tester: test any web app with a town of simulated people.
  *
- *   npx town-tester init [--url http://localhost:3000] [--app .]     find the API, write town-test/adapter.ts
+ *   npx town-tester init [--url http://localhost:3000] [--app .]     find the API (or the web pages), write town-test/adapter.ts
  *   npx town-tester run [file] [--days 3] [--url ...] [--profile ...]  run it and write a report
  *   npx town-tester detect [--url ...] [--app .]                    only show what was found
  *   npx town-tester compare before.json after.json                  what got better or worse
@@ -32,14 +32,21 @@ for (let i = 0; i < rest.length; i++) {
 const HELP = `town-tester: test any web app with a town of simulated people.
 
   town-tester init     [--url http://localhost:3000] [--app .] [--name "My app"] [--force] [--no-probe]
+                       [--browser | --no-browser]
                        Finds your app's API (OpenAPI document or the code) and writes a
                        first test to town-test/adapter.ts. Start your app first: when the
                        API has no document, it tries common request bodies on the running
                        app (one test account, a few test items), so use a dev copy.
+                       No API, or --browser: it visits the site in a real browser instead,
+                       maps its pages and forms, and writes a browser test (residents
+                       click and type like people). Needs Playwright:
+                       npm i -D playwright && npx playwright install chromium
   town-tester run      [town-test/adapter.ts] [--days 3] [--url ...] [--profile generic]
                        [--scenario rush|holiday|exam-week|load-10x|bad-internet] [--seed 42]
+                       [--headed]  (browser tests: show the browser window)
                        Runs the town against your app and writes an HTML report with a score.
-  town-tester detect   [--url ...] [--app .]       Shows what init would find, writes nothing.
+  town-tester detect   [--url ...] [--app .] [--browser]
+                                                    Shows what init would find, writes nothing.
   town-tester compare  before.json after.json      What got better or worse between two runs.
   town-tester new-profile --name "Lagos, Nigeria"  Make the town like your own country or city.
   town-tester mcp                                   Start the MCP server (for Claude, ChatGPT,
@@ -57,13 +64,13 @@ const script = async (name: string, argv: string[]) => {
 async function main() {
   switch (cmd) {
     case 'detect': {
-      const d = await detect({ url: args.url, app: args.app ?? '.' });
+      const d = await detect({ url: args.url, app: args.app ?? '.', browser: args.browser === 'true' ? true : undefined, signUp: false });
       console.log(d.summary.join('\n'));
       if (args.json) console.log(JSON.stringify(d, null, 2));
       return;
     }
     case 'init': {
-      const r = await init({ url: args.url, app: args.app, name: args.name, out: args.out, force: args.force === 'true', probe: args['no-probe'] !== 'true' });
+      const r = await init({ url: args.url, app: args.app, name: args.name, out: args.out, force: args.force === 'true', probe: args['no-probe'] !== 'true', browser: args.browser === 'true' ? true : args['no-browser'] === 'true' ? false : undefined });
       console.log(r.summary.join('\n'));
       if (!r.written) {
         console.log(`\n${r.file} already exists, so it was left alone. Pass --force to write a fresh one.`);
@@ -84,6 +91,7 @@ async function main() {
         out: args.out,
         start: args.start,
         strictOrder: args['strict-order'] === 'true',
+        headed: args.headed === 'true',
       });
       console.log('\n' + r.summary.join('\n'));
       return;

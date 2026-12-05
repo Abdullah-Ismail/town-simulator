@@ -1,15 +1,15 @@
 ---
 name: town-tester
-description: Test a web app by letting a simulated town of ~100 residents use it for days, then report what worked, where people got stuck and which API calls failed. Use when someone asks to test their app with the town tester or with simulated users.
+description: Test a web app or website by letting a simulated town of ~100 residents use it for days (over its API or clicking through its pages in a real browser), then report what worked, where people got stuck and what failed. Use when someone asks to test their app with the town tester or with simulated users.
 ---
 
 # Town tester
 
-The town simulator (https://github.com/Abdullah-Ismail/town-simulator) is a seeded, agent-based town of about 100 residents with homes, jobs, daily routines and illnesses. This skill makes those residents use **the user's app** over its HTTP API, hour by hour, for a number of simulated days, and turns what happened into a plain-language report.
+The town simulator (https://github.com/Abdullah-Ismail/town-simulator) is a seeded, agent-based town of about 100 residents with homes, jobs, daily routines and illnesses. This skill makes those residents use **the user's app** over its HTTP API, or through its web pages in a real browser, hour by hour, for a number of simulated days, and turns what happened into a plain-language report.
 
 What you write is one file in the user's project, `town-test/adapter.ts`: a list of **journeys** (things a person does with the app, as named steps). The simulator does the rest: accounts, logins, timing, lockstep with the app, and the report.
 
-Works for: web apps and backends with an HTTP/JSON API that you can run locally. Not for: apps with no API (pure mobile/desktop UI), or anything you can only reach in production.
+Works for: web apps and backends with an HTTP/JSON API, and websites with no API (residents then click and type in a real browser, about half on a phone), that you can run locally. Not for: mobile or desktop apps, or anything you can only reach in production.
 
 ## Ground rules
 
@@ -20,7 +20,7 @@ Works for: web apps and backends with an HTTP/JSON API that you can run locally.
 
 ## 1. Get the tester
 
-Nothing to install: the `town-tester` command runs through `npx` (Node 20+). Until it is published on npm, use `npx github:Abdullah-Ismail/town-simulator` wherever this guide says `npx town-tester`. If an MCP server called `town-tester` is connected, you can use its tools (`detect_api`, `create_test`, `run_test`, `read_report`) instead of the commands.
+Nothing to install: the `town-tester` command runs through `npx` (Node 20+). Browser testing is new in 0.3.0: until that version is on npm, use `npx github:Abdullah-Ismail/town-simulator` wherever this guide says `npx town-tester`. If an MCP server called `town-tester` is connected, you can use its tools (`detect_api`, `create_test`, `run_test`, `read_report`) instead of the commands.
 
 ## 2. Understand the app
 
@@ -31,6 +31,7 @@ Read the app before writing anything:
 - **Login**: cookie session (`Set-Cookie` on a login route) or a token in the login answer (`{ token }`, `{ accessToken }`)? Sign-up route and its rules (password length, required fields)?
 - **Answer shape**: plain JSON, or wrapped like `{ success, data, error }`? (Both work by default; see the cheat sheet.)
 - **Who the users are**: customers vs. staff/admins. Staff need seeded accounts; customers can usually sign up.
+- **No API?** (server-rendered pages, a site builder, forms that post HTML) Then test through the pages: note the page addresses, the labels of the fields people fill in and the text on the buttons they press.
 
 Then list 3 to 6 journeys real people would do, with who does them and when. Example for a shop: Sign up (once), Weekly shop (0.3 a day, 9 to 21), Quick morning purchase (7 to 11), Ask for help (when sick). Include the main money/value path end to end. Tell the user the list in one or two sentences and carry on unless they object.
 
@@ -42,7 +43,24 @@ Start the app first (test database), then from the app's folder:
 npx town-tester init --url http://localhost:<port>
 ```
 
-This finds the API (OpenAPI, source scan, then a gentle probe of the running app) and writes `town-test/adapter.ts` with sign-up, login, browse, open and create journeys. Steps marked "Guessed body" could not be confirmed. Add `--no-probe` to skip touching the running app. Add or replace journeys with the ones you listed, using the app's real routes. Keep it to the API; don't import the app's code.
+This finds the API (OpenAPI, source scan, then a gentle probe of the running app) and writes `town-test/adapter.ts` with sign-up, login, browse, open and create journeys. Steps marked "Guessed body" could not be confirmed. Add `--no-probe` to skip touching the running app. Add or replace journeys with the ones you listed, using the app's real routes. Don't import the app's code.
+
+When no API is found, or with `--browser`, `init` explores the running site in a real browser instead (it signs up one test account to see the members-only pages) and writes a **browser test**: sign up, look around, search, use each form, press each repeated button. It needs Playwright in the app's folder: `npm i -D playwright && npx playwright install chromium`. Browser journeys use `a.ui`:
+
+```ts
+// in defineAppTest({ ..., browser: true, journeys: [...] })
+{ name: 'Enrol', after: 'Sign up', perDay: 0.3, async run(a) {
+    await a.ui.open('/courses');
+    await a.ui.fill('Search courses', a.mistake() ? a.ui.typo('first aid') : 'first aid');
+    await a.ui.click('Search');
+    await a.ui.clickAny('.course a', 'Open a course');          // one of several, at random
+    if (!(await a.ui.has('Enrol'))) a.skip('already enrolled');  // on the page at all, even hidden
+    await a.ui.click('Enrol');                                   // some users press submit-like buttons twice
+    await a.ui.see('My courses');
+} },
+```
+
+Also `form({ Label: value, ... })`, `select(label, option?)`, `check(label)`, `submit()`, `clickLink()` (random link, for browsing), `sees(text)`, `text()`, `path()`, and `await a.ui.page()` for the raw Playwright page. Targets are what a person sees: button or link text, field labels or placeholders (or a CSS selector). Each resident keeps their own cookies, so one login lasts. API steps and browser steps can be mixed in one test.
 
 ### Cheat sheet
 
@@ -98,13 +116,14 @@ npx town-tester run --days 1               # smoke test
 npx town-tester run --days 7 --seed 42
 ```
 
-Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; default tomorrow, so pass it to repeat a run exactly), `--strict-order` (send requests one at a time in a fixed order: slower, fully repeatable), `--scenario rush|holiday|exam-week|load-10x|bad-internet` (stress test, comma-separate several; `--stress-day N`), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `town-test/results/`).
+Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; default tomorrow, so pass it to repeat a run exactly), `--strict-order` (send requests one at a time in a fixed order: slower, fully repeatable), `--scenario rush|holiday|exam-week|load-10x|bad-internet` (stress test, comma-separate several; `--stress-day N`), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `town-test/results/`), `--headed` (browser tests: show the browser). Browser tests take about a minute per simulated day.
 
 After the smoke test, fix the **adapter**, not the app, if you see:
 - "The test code itself threw errors": a bug in your journeys.
 - Every journey stuck at login/sign-up: wrong `loginPath`, `auth`, body fields or password rules; check `lastLoginError` and the app's logs.
 - "Nobody did ...": its `hours`, `during`, `who` or `after` never match.
 - 404s on routes you guessed: re-read the app's routes.
+- Browser tests: `could not find "X" on /page` means the text or label differs from what you wrote: look at the page and use the words on screen. `"X" is on /page but hidden on a phone screen` is a real layout bug to report, not a test problem.
 
 Restart the app with a clean database before each full run, so accounts from the last run don't collide.
 
@@ -116,11 +135,13 @@ The run prints the key findings and writes `results/<id>-<time>.html` (for peopl
 0. **The score**: the 0-100 score and grade at the top of the report (and its "held down because..." reason, if any). Then walk through its "Fix these first" list.
 1. **What worked**: journeys with a high success rate.
 2. **Where people got stuck**: for each failing journey, the step, how often, and the error. Then open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
-3. **API health**: routes with errors, and slow ones (the report flags any route whose 95th percentile is over 1 s).
+3. **API health**: routes with errors, and slow ones (the report flags any route whose 95th percentile is over 1 s). For browser tests also: phone vs computer success, JavaScript errors, broken links and missing files, and the screenshots of what people saw when they got stuck.
 4. **Next step**: offer to fix the bugs found and rerun with the "Repeat this run" command from the end of the report plus `--compare-to <the first run's .json>` (reset the app's data first). The comparison shows what got better and anything the fix made worse elsewhere.
 
 Give them the HTML report file. Keep `town-test/adapter.ts` in their project so they can rerun it after changes; `results/` should not be committed.
 
 ## Example
+
+The repo's `examples/sample-site/` is a small training website with no API and five planted problems, tested in the browser: `node examples/sample-site/server.mjs` then `npx town-tester run examples/sample-site/town-test/adapter.ts --days 2` finds a contact form that crashes on an apostrophe, an Enrol button hidden on phones, enrolment crashing for weekend courses, a broken Timetable link, and a JavaScript error on the course pages.
 
 The repo's `examples/sample-shop/` is a tiny shop app with two planted bugs and its finished adapter. `node examples/sample-shop/server.mjs` then `npx town-tester run examples/sample-shop/town-test/adapter.ts --days 7` (from a clone of the repo) finds both: checkout crashes for baskets over 40.00 ("Pay", HTTP 500) and bread runs out and is never restocked ("Add to basket", out of stock).

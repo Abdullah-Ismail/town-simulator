@@ -42,6 +42,7 @@ The bridge needs the e-health app running at http://localhost:3000 with `SIM_MOD
 - `src/integration/discover.ts` (find an app's API: OpenAPI, source scan, prefix probe), `probe.ts` (learn working sign-up/login/create bodies from the running app), `generate.ts` (write a starter adapter).
 - `src/cli/` the public `town-tester` command (`tester.ts`: init/run/detect with plain-English errors; `mcp.ts`: MCP server) behind `scripts/cli.ts` and `bin/town-tester.mjs`. The npm package is `town-tester` (not published yet; ask the owner before publishing). [AGENTS.md](AGENTS.md) is the guide for any AI assistant.
 - `skills/town-tester/SKILL.md` the Claude skill that uses all of the above to test someone else's app.
+- `src/integration/browser.ts` browser residents (`a.ui`, Playwright, optional) and `crawl.ts` (explore a site with no API, write a browser test); [docs/browser-testing.md](docs/browser-testing.md); `examples/sample-site/` is the worked example.
 - How to add an adapter: [docs/adapters.md](docs/adapters.md).
 
 ## Rules for working here

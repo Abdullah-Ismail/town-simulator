@@ -93,5 +93,7 @@ export interface AppAdapter {
   /** Called before the first and after the last sim hour, e.g. to snapshot app totals. */
   beforeRun?(ctx: AdapterContext): Promise<void>;
   afterRun?(ctx: AdapterContext): Promise<void>;
+  /** Free what the adapter holds (e.g. a browser). Called once the run ends, also after an error. */
+  close?(): Promise<void>;
   report(ctx: AdapterContext): AdapterReport;
 }

@@ -35,6 +35,7 @@ import { SessionPool } from './http';
 import { TaskQueue } from './queue';
 import { languageName, stars, userStyle, type PersonaId, type UserStyle } from './personas';
 import { esc, fmt, htmlTable } from './report';
+import { BrowserPool, deviceFor, makeUi, type BrowserOptions, type Device, type Ui } from './browser';
 import { membership, staff, townInfo, USER_TYPES, type Detail, type Membership, type TownInfo, type UserType } from './usertypes';
 
 /** A resident using the app, as seen from inside a journey. */
@@ -73,6 +74,15 @@ export interface Actor {
   readonly session: Session;
   /** Calls without logging in (sign-up, public pages). */
   readonly anon: Anon;
+  /**
+   * The app's web pages in a real browser (needs Playwright): open pages,
+   * click by visible text, fill fields by label, check what is on screen.
+   * Each action is a step. This resident's browser keeps its cookies, so
+   * they stay logged in between journeys.
+   */
+  readonly ui: Ui;
+  /** Phone or computer: the screen this resident's browser uses. */
+  readonly device: Device;
   /**
    * One named step. `call` makes the API request(s); the step fails if the
    * result is not ok or `expect` returns false or a reason. Returns the data.
@@ -167,6 +177,11 @@ export interface AppTestSpec {
    * budget). Leave out to treat everyone eligible as one group.
    */
   users?: UserType[];
+  /**
+   * Browser settings for journeys that use `a.ui` (true = defaults). Setting
+   * it also runs fewer journeys at once (4), since each needs a browser tab.
+   */
+  browser?: boolean | BrowserOptions;
 }
 
 /** How app users felt, from the realistic-behaviour layer. */
@@ -199,8 +214,8 @@ export interface JourneyResult {
   finished: number;
   skipped: number;
   stuck: number;
-  /** Steps where people got stuck, most common first. */
-  stuckAt: { step: string; count: number; topError: string }[];
+  /** Steps where people got stuck, most common first, with the different reasons (similar messages grouped). */
+  stuckAt: { step: string; count: number; topError: string; errors: { error: string; count: number }[] }[];
   steps: { step: string; ok: number; failed: number }[];
   avgSeconds: number;
 }
@@ -266,6 +281,16 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     if (!st) styles.set(r.id, (st = userStyle(r, ctx.world.profile, ctx.world.seed, simple)));
     return st;
   };
+  // Browser residents (only started when a journey uses a.ui)
+  const browserOpts: BrowserOptions = typeof spec.browser === 'object' ? spec.browser : {};
+  let pool: BrowserPool | undefined;
+  const poolFor = (ctx: AdapterContext) =>
+    (pool ??= new BrowserPool(ctx.client.baseUrl, browserOpts, {
+      record: (c) => ctx.client.calls.push(c),
+      clock: () => ctx.client.clock?.(),
+      network: ctx.client.network,
+      networkRng: ctx.client.networkRng,
+    }));
   let town: TownInfo | undefined;
   const members = new Map<number, Membership>();
   const memberOf = (ctx: AdapterContext, r: Readonly<Resident>) => {
@@ -324,7 +349,36 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         now: new Date(ctx.baseDate.getTime() + ctx.world.clock.minute * 60_000),
         session: sessions.get(email(r)),
         anon,
-        async step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string, opts?: StepOptions): Promise<T> {
+        step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string, opts?: StepOptions): Promise<T> {
+          return runStep(name, call, expect, opts, false);
+        },
+        check(name: string, ok: boolean, reason = 'check failed') {
+          mark(name, ok);
+          if (!ok) throw new StepFailed(name, reason);
+        },
+        skip(reason: string): never {
+          throw new Skipped(reason);
+        },
+        get ui(): Ui {
+          ui ??= makeUi({
+            pool: poolFor(ctx),
+            resident: r,
+            device: actor.device,
+            style,
+            habits,
+            rng: actor.rng,
+            counters,
+            step: (name, call) => runStep(name, call, undefined, undefined, true),
+          });
+          return ui;
+        },
+        get device(): Device {
+          return deviceFor(r, ctx.world.seed, browserOpts.phones);
+        },
+      };
+      let ui: ReturnType<typeof makeUi> | undefined;
+      // Browser steps retry on their own (going back first) and are timed by the app's answers, not the test machine.
+      async function runStep<T>(name: string, call: () => Promise<ApiResult<T>>, expect: ((data: T) => boolean | string) | undefined, opts: StepOptions | undefined, inBrowser: boolean): Promise<T> {
           let res: ApiResult<T>;
           let ms = 0;
           for (let attempt = 0; ; attempt++) {
@@ -341,10 +395,10 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
             }
             ms = performance.now() - t0;
             if (attempt > 0 && res.ok) counters.retriesThatWorked++;
-            if (res.ok || !RETRYABLE(res.status) || attempt >= style.retries) break;
+            if (res.ok || inBrowser || !RETRYABLE(res.status) || attempt >= style.retries) break;
             counters.retries++;
           }
-          ms = Math.max(ms, res.ms ?? 0);
+          ms = inBrowser ? (res.ms ?? 0) : Math.max(ms, res.ms ?? 0);
           if (res.ok && ms > style.patienceMs) {
             counters.waitedTooLong++;
             mark(name, false);
@@ -368,15 +422,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           }
           mark(name, true);
           return res.data as T;
-        },
-        check(name: string, ok: boolean, reason = 'check failed') {
-          mark(name, ok);
-          if (!ok) throw new StepFailed(name, reason);
-        },
-        skip(reason: string): never {
-          throw new Skipped(reason);
-        },
-      };
+      }
       const t0 = performance.now();
       const person = people.get(r.id) ?? { tries: 0, failed: 0 };
       people.set(r.id, person);
@@ -390,10 +436,15 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         if (!d) done.set(r.id, (d = new Set()));
         d.add(j.name);
         ctx.world.emit({ type: 'app.used', residentId: r.id, appId: spec.id, detail: j.name });
+        if (ui) pool!.tally(actor.device, r.id, true);
       } catch (err) {
         if (err instanceof Skipped) {
           t.skipped++;
           return;
+        }
+        if (ui) {
+          pool!.tally(actor.device, r.id, false);
+          if (err instanceof StepFailed) await ui._failedShot(j.name, err.step, err.reason);
         }
         const step = err instanceof StepFailed ? err.step : '(error in the test itself)';
         const reason = err instanceof StepFailed ? err.reason : err instanceof Error ? err.message : String(err);
@@ -410,6 +461,8 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         const byErr = t.stuck.get(step) ?? new Map<string, number>();
         byErr.set(reason, (byErr.get(reason) ?? 0) + 1);
         t.stuck.set(step, byErr);
+      } finally {
+        await ui?._close();
       }
     });
   };
@@ -421,7 +474,15 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         .map(([step, errs]) => {
           const count = [...errs.values()].reduce((a, b) => a + b, 0);
           const topError = [...errs.entries()].sort((a, b) => b[1] - a[1])[0][0];
-          return { step, count, topError };
+          // "hidden on /courses/1" and "hidden on /courses/4" are the same problem.
+          const groups = new Map<string, { error: string; count: number }>();
+          for (const [error, n] of errs) {
+            const k = error.replace(/\/\d+/g, '/:id').replace(/\d+(\.\d+)?/g, '#');
+            const g = groups.get(k) ?? { error, count: 0 };
+            g.count += n;
+            groups.set(k, g);
+          }
+          return { step, count, topError, errors: [...groups.values()].sort((a, b) => b.count - a.count) };
         })
         .sort((a, b) => b.count - a.count);
       return {
@@ -567,6 +628,9 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     isEligible: eligible,
 
     async connect(ctx) {
+      if (spec.browser) queue.concurrency = browserOpts.concurrency ?? 4;
+      if (ctx.options['browser-concurrency']) queue.concurrency = Math.max(1, Number(ctx.options['browser-concurrency']) || 4);
+      if (ctx.options.headed) browserOpts.headed = ctx.options.headed !== 'false';
       if (ctx.strictOrder) queue.concurrency = 1;
       if (ctx.options.behaviour) {
         if (ctx.options.behaviour !== 'simple' && ctx.options.behaviour !== 'realistic') throw new Error('--behaviour must be "realistic" or "simple".');
@@ -638,6 +702,10 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
 
     flush: () => queue.flush(),
 
+    async close() {
+      await pool?.close();
+    },
+
     dailyStatus() {
       const rs = results();
       const fin = rs.reduce((a, r) => a + r.finished, 0);
@@ -664,6 +732,8 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       }
       const felt = feelings(ctx);
       findings.push(...feelingFindings(felt));
+      const web = pool && pool.devices.size ? browserReport(pool) : undefined;
+      if (web) findings.push(...web.findings);
       if (adapterBugs.length) findings.push(`The test code itself threw errors (not the app's fault): ${adapterBugs.slice(0, 3).join('; ')}.`);
       findings.push(...(spec.findings?.(rs, ctx) ?? []));
 
@@ -672,26 +742,31 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         ['Journey', 'Residents', 'Tries', 'Finished', 'Success', 'Skipped', 'Avg seconds', 'Where people got stuck'],
         rs.map((r) => [r.name, r.residents, r.started - r.skipped, r.finished, pct(r), r.skipped, r.avgSeconds, r.stuckAt.map((s) => `${s.step} (${s.count})`).join(', ') || 'nowhere']),
       );
-      const stuckRows = rs.flatMap((r) => r.stuckAt.map((s) => [r.name, s.step, s.count, s.topError]));
+      const stuckRows = rs.flatMap((r) => r.stuckAt.flatMap((s) => s.errors.slice(0, 4).map((e) => [r.name, s.step, e.count, e.error])));
       const stepRows = rs.flatMap((r) => r.steps.map((s) => [r.name, s.step, s.ok, s.failed]));
       const described = rs.filter((r) => r.description);
       return {
         findings,
         tasks: rs
           .filter((r) => r.started - r.skipped > 0)
-          .map((r) => ({ name: r.name, tried: r.started - r.skipped, finished: r.finished, stuckAt: r.stuckAt[0]?.step, topError: r.stuckAt[0]?.topError, failures: r.stuckAt.map((x) => ({ step: x.step, count: x.count, error: x.topError })) })),
+          .map((r) => ({ name: r.name, tried: r.started - r.skipped, finished: r.finished, stuckAt: r.stuckAt[0]?.step, topError: r.stuckAt[0]?.topError, failures: r.stuckAt.flatMap((x) => {
+            // A second reason at the same step is its own problem when it is common enough.
+            const main = x.errors.filter((e, i) => i === 0 || e.count >= Math.max(2, x.count * 0.2));
+            return main.length > 1 ? main.map((e) => ({ step: x.step, count: e.count, error: e.error })) : [{ step: x.step, count: x.count, error: x.topError }];
+          }) })),
         sections: [
           {
             title: 'Journeys',
             html:
               (described.length ? `<ul>${described.map((r) => `<li><b>${esc(r.name)}</b>: ${esc(r.description)}</li>`).join('')}</ul>` : '') + journeysHtml,
           },
-          ...(stuckRows.length ? [{ title: 'Where people got stuck', html: htmlTable(['Journey', 'Step', 'Times', 'Most common error'], stuckRows) }] : []),
+          ...(stuckRows.length ? [{ title: 'Where people got stuck', html: htmlTable(['Journey', 'Step', 'Times', 'Why'], stuckRows) }] : []),
           feelingsSection(felt),
+          ...(web ? web.sections : []),
           { title: 'Every step', html: htmlTable(['Journey', 'Step', 'Worked', 'Failed'], stepRows) },
         ],
         timeline,
-        data: { journeys: rs, adapterBugs, users: felt },
+        data: { journeys: rs, adapterBugs, users: felt, browser: web?.data },
       };
     },
   };
@@ -699,5 +774,57 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
 
 /** Everything an adapter file outside this repo needs, passed to its default export. */
 export const kit = { defineAppTest, htmlTable, esc, defaultEmail, Rng, USER_TYPES, staff };
+export type { Ui, Device, BrowserOptions };
 export type TownTesterKit = typeof kit;
 export type { ApiClient };
+
+/** What the browser residents saw: by device, problems on the pages, screenshots of where people got stuck. */
+export function browserReport(pool: BrowserPool): { findings: string[]; sections: { title: string; html: string }[]; data: unknown } {
+  const findings: string[] = [];
+  const label: Record<Device, string> = { phone: 'Phone', computer: 'Computer' };
+  const devices = (['phone', 'computer'] as Device[]).filter((d) => pool.devices.has(d)).map((d) => {
+    const x = pool.devices.get(d)!;
+    return { device: d, label: label[d], users: x.users.size, tries: x.tries, worked: x.worked };
+  });
+  const rate = (x: { tries: number; worked: number }) => (x.tries ? x.worked / x.tries : 1);
+  const phone = devices.find((d) => d.device === 'phone');
+  const computer = devices.find((d) => d.device === 'computer');
+  if (phone && computer && phone.tries >= 5 && computer.tries >= 5 && Math.abs(rate(phone) - rate(computer)) >= 0.1) {
+    const [worse, better] = rate(phone) < rate(computer) ? [phone, computer] : [computer, phone];
+    findings.push(`${worse.label} users did worse in the browser: ${Math.round(rate(worse) * 100)}% of their tries worked, against ${Math.round(rate(better) * 100)}% on a ${better.label.toLowerCase()}.${worse.device === 'phone' ? ' Check the small-screen layout (hidden menus, buttons off screen).' : ''}`);
+  }
+  const problems = [...pool.problems.values()].sort((a, b) => b.count - a.count);
+  const where = (pages: string[]) => (pages.length === 1 ? pages[0] : `${pages[0]} and ${pages.length - 1} more page${pages.length === 2 ? '' : 's'}`);
+  const byKind = (k: string) => problems.filter((p) => p.kind === k);
+  const js = byKind('JavaScript error');
+  if (js.length) findings.push(`The pages threw ${js.length === 1 ? 'a JavaScript error' : `${js.length} different JavaScript errors`} (${js.reduce((a, p) => a + p.count, 0)} times), e.g. "${js[0].message}" on ${where(js[0].pages)}.`);
+  const notFound = byKind('Page not found');
+  if (notFound.length) findings.push(`Broken links: ${notFound.slice(0, 3).map((p) => p.message.replace(' answered 404', '')).join(', ')} ${notFound.length === 1 ? 'is' : 'are'} linked from the site but not found (404).`);
+  const missing = byKind('Missing file');
+  if (missing.length) findings.push(`${missing.length === 1 ? 'A file' : `${missing.length} files`} the pages load (images, styles or scripts) could not be found, e.g. ${missing[0].message} (on ${where(missing[0].pages)}).`);
+  const sections: { title: string; html: string }[] = [];
+  sections.push({
+    title: 'In the browser',
+    html:
+      `<p>Residents used the app's pages in a real browser, each with their own login and screen size.</p>` +
+      htmlTable(['Screen', 'Users', 'Tries', 'Worked', 'Success'], devices.map((d) => [d.label, d.users, d.tries, d.worked, d.tries ? `${Math.round(rate(d) * 100)}%` : '–'])) +
+      (problems.length
+        ? `<p>Problems the browser noticed on the pages:</p>${htmlTable(['Kind', 'What', 'On pages', 'Times'], problems.slice(0, 25).map((p) => [p.kind, p.message, where(p.pages), p.count]))}`
+        : '<p>No JavaScript errors, broken links or missing files were seen.</p>'),
+  });
+  if (pool.shots.length)
+    sections.push({
+      title: 'What people saw when they got stuck',
+      html:
+        `<div style="display:flex;flex-wrap:wrap;gap:16px">` +
+        pool.shots
+          .map(
+            (s) =>
+              `<figure style="margin:0;max-width:${s.device === 'phone' ? 220 : 420}px"><img src="${s.dataUrl}" alt="${esc(s.journey)}: ${esc(s.step)}" style="width:100%;max-height:420px;object-fit:cover;object-position:top;border:1px solid #ccc;border-radius:6px">` +
+              `<figcaption style="font-size:12px"><b>${esc(s.journey)}</b>, stuck at "${esc(s.step)}" on ${esc(s.url)} (${esc(s.device)}): ${esc(s.error)}</figcaption></figure>`,
+          )
+          .join('') +
+        `</div>`,
+    });
+  return { findings, sections, data: { devices, problems, screenshots: pool.shots.map(({ dataUrl: _d, ...s }) => s) } };
+}
