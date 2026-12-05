@@ -59,13 +59,17 @@ export interface ApiClientOptions {
   sessionCookie?: string;
   /** Login endpoint and body. */
   loginPath?: string;
+  /** How the login sends the name and password: in the body (default) or as HTTP Basic auth (no body). */
+  loginWith?: 'body' | 'basic';
   loginBody?: (username: string, password: string) => unknown;
   /** Turn a parsed JSON body into ok / data / error. */
   unwrap?: (json: unknown, res: Response) => { ok: boolean; data?: unknown; error?: string };
   /** How a logged-in session proves who it is: the login's cookie (default) or a bearer token from the login's body. */
-  auth?: 'cookie' | 'bearer';
+  auth?: 'cookie' | 'bearer' | 'auto';
   /** Bearer mode: pull the token out of the (unwrapped) login response. Default: token, accessToken or access_token. */
   tokenFrom?: (data: unknown) => string | undefined;
+  /** Bearer mode: the word before the token in the Authorization header (default 'Bearer'; some apps use 'Token'). */
+  authPrefix?: string;
   /** Headers sent with every request (e.g. an API key). */
   headers?: Record<string, string>;
 }
@@ -75,6 +79,11 @@ export function defaultTokenFrom(data: unknown): string | undefined {
   const d = data as Record<string, unknown> | undefined;
   if (!d || typeof d !== 'object') return undefined;
   for (const k of ['token', 'accessToken', 'access_token', 'jwt']) if (typeof d[k] === 'string') return d[k] as string;
+  // One level down, e.g. { user: { token } } or { data: { accessToken } }.
+  for (const v of Object.values(d)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    for (const k of ['token', 'accessToken', 'access_token', 'jwt']) if (typeof (v as Record<string, unknown>)[k] === 'string') return (v as Record<string, string>)[k];
+  }
   return undefined;
 }
 
@@ -110,6 +119,8 @@ export class ApiClient {
       unwrap: envelopeUnwrap,
       auth: 'cookie',
       tokenFrom: defaultTokenFrom,
+      authPrefix: 'Bearer',
+      loginWith: 'body',
       headers: {},
       fetch: (u, i) => fetch(u, i),
       ...options,
@@ -124,9 +135,11 @@ export class ApiClient {
    * Low-level request. `route` is the pattern used to group calls in the report.
    * `auth` is a cookie string ("name=value") or a full header map.
    */
-  async request<T>(route: string, method: string, path: string, body?: unknown, auth?: string | Record<string, string>): Promise<ApiResult<T> & { setCookie?: string }> {
+  async request<T>(route: string, method: string, path: string, body?: unknown, auth?: string | Record<string, string>): Promise<ApiResult<T> & { setCookie?: string; cookiePairs?: string[] }> {
     const headers: Record<string, string> = { accept: 'application/json', ...this.options.headers };
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    // URLSearchParams bodies go as a form (e.g. OAuth2 password logins); everything else as JSON.
+    const form = body instanceof URLSearchParams;
+    if (body !== undefined) headers['content-type'] = form ? 'application/x-www-form-urlencoded' : 'application/json';
     if (typeof auth === 'string') headers.cookie = auth;
     else if (auth) Object.assign(headers, auth);
     const t0 = performance.now();
@@ -146,11 +159,14 @@ export class ApiClient {
       const res = await this.options.fetch(this.baseUrl + path, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : form ? (body as URLSearchParams).toString() : JSON.stringify(body),
         redirect: 'manual',
       });
       status = res.status;
-      const setCookie = res.headers.get('set-cookie') ?? undefined;
+      // Every cookie set, as "name=value; name2=value2" (attributes dropped).
+      const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') ?? ''].filter(Boolean);
+      const setCookie = cookies.length ? cookies.join(', ') : undefined;
+      const cookiePairs = cookies.map((c) => c.split(';')[0].trim()).filter((c) => c.includes('='));
       let json: unknown;
       try {
         json = await res.json();
@@ -165,7 +181,7 @@ export class ApiClient {
         return { ok: false, status: 0, error, ms };
       }
       this.calls.push({ route: `${method} ${route}`, status, ms, ok: u.ok, error: u.error, at });
-      return { ok: u.ok, status, data: u.data as T, error: u.error, setCookie, ms };
+      return { ok: u.ok, status, data: u.data as T, error: u.error, setCookie, cookiePairs, ms };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       const ms = performance.now() - t0 + extra;
@@ -179,6 +195,8 @@ export class ApiClient {
 export class Session {
   private cookie: string | null = null;
   private loggingIn: Promise<boolean> | null = null;
+  /** auth 'auto': the login gave a token (sent as a header) rather than cookies. */
+  private bearer = false;
   /** Why the last login failed, for reports. */
   lastLoginError: string | undefined;
 
@@ -191,9 +209,17 @@ export class Session {
   async login(): Promise<boolean> {
     if (this.cookie) return true;
     this.loggingIn ??= (async () => {
-      const { loginPath, loginBody, sessionCookie, auth, tokenFrom } = this.client.options;
-      const r = await this.client.request(loginPath, 'POST', loginPath, loginBody(this.username, this.password));
-      if (auth === 'bearer') {
+      const { loginPath, loginBody, sessionCookie, auth, tokenFrom, loginWith } = this.client.options;
+      const r =
+        loginWith === 'basic'
+          ? await this.client.request(loginPath, 'POST', loginPath, undefined, { authorization: `Basic ${Buffer.from(`${this.username}:${this.password}`).toString('base64')}` })
+          : await this.client.request(loginPath, 'POST', loginPath, loginBody(this.username, this.password));
+      if (auth === 'auto') {
+        // Whatever the app uses: a token in the answer, else every cookie it set.
+        const token = r.ok ? tokenFrom(r.data) : undefined;
+        this.bearer = !!token;
+        this.cookie = token ?? (r.ok && r.cookiePairs?.length ? r.cookiePairs.join('; ') : null);
+      } else if (auth === 'bearer') {
         const token = r.ok ? tokenFrom(r.data) : undefined;
         this.cookie = token ?? null;
       } else {
@@ -223,7 +249,7 @@ export class Session {
   }
 
   private authHeader(): string | Record<string, string> {
-    return this.client.options.auth === 'bearer' ? { authorization: `Bearer ${this.cookie}` } : this.cookie!;
+    return this.client.options.auth === 'bearer' || this.bearer ? { authorization: `${this.client.options.authPrefix} ${this.cookie}` } : this.cookie!;
   }
 
   get = <T>(route: string, path: string) => this.call<T>(route, 'GET', path);

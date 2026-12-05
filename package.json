@@ -1,9 +1,8 @@
 {
-  "name": "town-simulator",
-  "private": true,
-  "version": "0.1.0",
+  "name": "town-tester",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Top-down agent-based town simulation used as a test lab for apps.",
+  "description": "Test any web app with a town of simulated people: finds your API, writes a test, runs ~100 residents through it and reports what broke.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -15,16 +14,68 @@
     "bridge": "tsx scripts/bridge.ts",
     "new-test": "tsx scripts/new-test.ts",
     "compare": "tsx scripts/compare.ts",
-    "new-profile": "tsx scripts/new-profile.ts"
+    "new-profile": "tsx scripts/new-profile.ts",
+    "town-tester": "node bin/town-tester.mjs"
   },
   "dependencies": {
-    "phaser": "3.90.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "tsx": "^4.23.15",
+    "phaser": "3.90.0",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Abdullah-Ismail/town-simulator.git"
+  },
+  "keywords": [
+    "testing",
+    "simulation",
+    "agent-based",
+    "api-testing",
+    "e2e",
+    "load-testing",
+    "mcp",
+    "openapi"
+  ],
+  "bin": {
+    "town-tester": "bin/town-tester.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/integration/journeys.ts",
+      "default": "./src/integration/journeys.ts"
+    },
+    "./profile": {
+      "types": "./src/sim/profileKit.ts",
+      "default": "./src/sim/profileKit.ts"
+    }
+  },
+  "files": [
+    "bin",
+    "scripts/cli.ts",
+    "scripts/compare.ts",
+    "scripts/new-profile.ts",
+    "scripts/new-test.ts",
+    "src",
+    "!src/render",
+    "!src/ui",
+    "!src/main.ts",
+    "!src/controller.ts",
+    "!src/style.css",
+    "!src/vite-env.d.ts",
+    "templates",
+    "AGENTS.md",
+    "docs/*.md",
+    "skills",
+    "examples/sample-shop"
+  ],
+  "engines": {
+    "node": ">=20"
   }
 }
