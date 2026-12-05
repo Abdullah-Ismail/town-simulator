@@ -5,6 +5,11 @@
  *   npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
  *   npm run bridge -- --list
  *
+ * Repeatable runs: the same --seed and --start (day 1 on the app's calendar,
+ * default tomorrow) give the same town. --strict-order also sends requests one
+ * at a time so the app sees them in exactly the same order. The report ends
+ * with a result fingerprint and the command that repeats the run.
+ *
  * --adapter-file loads an adapter kept outside this repo (for example in the
  * app's own folder). Its default export is an AppAdapter, or a function that
  * receives the tester kit ({ defineAppTest, htmlTable, ... }) and returns one.
@@ -37,7 +42,7 @@ if (args.list || (!args.adapter && !args['adapter-file'])) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--out <folder>]');
+  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--start YYYY-MM-DD] [--strict-order] [--out <folder>]');
   process.exit(args.list ? 0 : 1);
 }
 
@@ -54,12 +59,14 @@ async function loadAdapter(): Promise<AppAdapter> {
   return make();
 }
 
-const { adapter: _a, 'adapter-file': _f, days, seed, url, out, profile, ...rest } = args;
+const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, ...rest } = args;
 loadAdapter()
-  .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, outDir: out, options: rest }))
+  .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, start, strictOrder: strict === 'true', adapterFile, outDir: out, options: rest }))
   .then(({ report, files }) => {
     console.log('\nWhat stood out:');
     for (const f of report.findings) console.log(`  - ${f}`);
+    console.log(`\nResult fingerprint: ${report.fingerprint}`);
+    console.log(`Repeat this run:    ${report.run.repeatCommand}`);
     console.log(`\nReport: ${files[0]}`);
   })
   .catch((err) => {

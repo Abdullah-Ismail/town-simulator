@@ -58,7 +58,7 @@ To add a country, copy `src/sim/profiles/iraq.ts`, change the numbers, list it i
 - **Daily routines**: sleep, breakfast, commute, work or school (including night and evening shifts), lunch, dinner, sports at the gym or park, shopping, socializing. Weekends differ from weekdays.
 - **Health**: health, energy, hunger and fitness needs; chronic conditions; colds, flu and stomach bugs that spread between people in the same building; food poisoning, sports injuries and chronic flare-ups. Sick residents stay home, decide whether to see a doctor, get treated at a clinic (better when a doctor or nurse is on duty), and are admitted to hospital when severe.
 - **UI**: sim clock with pause and 1× to 240× speed, live stats, a 7-day sickness chart, a resident/building inspector with each resident's plan for today, a filterable event log, and JSON export of all events and stats.
-- **Reproducible**: everything is driven by a seeded random generator, so the same seed gives the same town and the same story.
+- **Reproducible**: everything is driven by a seeded random generator, so the same seed gives the same town and the same story. App runs also take `--start YYYY-MM-DD` and `--strict-order`, and every report ends with a result fingerprint and the command that repeats it ([docs/repeatable-runs.md](docs/repeatable-runs.md)).
 
 ## How the code is organised
 

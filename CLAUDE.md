@@ -1,6 +1,6 @@
 # CLAUDE.md: Town Simulator
 
-Read this first, then [docs/STATUS.md](docs/STATUS.md) for where the work stands today.
+Read this first, then [docs/STATUS.md](docs/STATUS.md) for where the work stands today and [docs/ROADMAP.md](docs/ROADMAP.md) for the ordered upgrade checklist.
 
 ## What this project is for
 

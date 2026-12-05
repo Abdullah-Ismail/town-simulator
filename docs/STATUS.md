@@ -1,4 +1,4 @@
-# Status (updated 4 December 2026)
+# Status (updated 5 December 2026)
 
 See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-health app.
 
@@ -9,6 +9,10 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 - **Town profiles**: `generic` and `iraq` (Friday-Saturday weekend, PHC government hours, private evening clinics, double-shift schools, seasonal flu and diarrhoea), calibrated to the 2024 census, MoH/WHO STEPS 2015, LFS 2021 and WHO workforce data.
 - **Town tester skill** (`skills/town-tester/`): any web app can be tested by writing *journeys* (named steps of what people do); `defineAppTest` turns them into an adapter, `npm run new-test` writes a starter file in the app's repo, and `npm run bridge -- --adapter-file` runs it. Proven on `examples/sample-shop`, where a 7-day run finds both planted bugs.
 - **AI triage option**: `--triage ai` uses the app's real AI symptom checker instead of the rule-based stand-in, and the triage test scores the AI's verdict against what the patient needed at the time of the check.
+
+- **Repeatable runs**: `--start` and `--strict-order`, a result fingerprint and a "repeat this run" command in every report. The e-health adapter now follows `--seed` (it always used 7 before) and pairs accounts by the run's start date.
+
+**Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)
 
