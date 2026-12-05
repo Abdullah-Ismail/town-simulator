@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "type": "module",
   "description": "Test any web app with a town of simulated people: finds your API, writes a test, runs ~100 residents through it and reports what broke.",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
