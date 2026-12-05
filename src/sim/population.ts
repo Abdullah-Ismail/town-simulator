@@ -64,6 +64,7 @@ function makeResident(id: number, m: Member, homeId: number, lastName: string, m
       healthConsciousness: rng.normal(ageGroup === 'elderly' ? 0.6 : 0.5, 0.2, 0, 1),
       sociability: rng.normal(0.5, 0.2, 0, 1),
       techSavvy: rng.normal(ageGroup === 'elderly' ? 0.25 : ageGroup === 'adult' ? 0.6 : 0.7, 0.2, 0, 1),
+      online: true,
     },
     chronic,
     apps: [],

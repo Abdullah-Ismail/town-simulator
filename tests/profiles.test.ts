@@ -10,13 +10,14 @@ const SUN = 6;
 const FRI = 4;
 
 /** Population statistics over many towns, so tolerances can be tight. */
-function stats(towns: number) {
-  let n = 0, homes = 0, homePeople = 0, under15 = 0, over65 = 0, adults = 0, htn = 0, dm = 0;
+function stats(towns: number, profile = 'iraq') {
+  let n = 0, homes = 0, homePeople = 0, under15 = 0, over65 = 0, adults = 0, htn = 0, dm = 0, online = 0;
   for (let seed = 1; seed <= towns; seed++) {
-    const w = new World({ seed, profile: 'iraq' });
+    const w = new World({ seed, profile });
     const sizes = new Map<number, number>();
     for (const r of w.residents) {
       n++;
+      if (r.traits.online) online++;
       if (r.age < 15) under15++;
       if (r.age >= 65) over65++;
       if (r.age >= 18) {
@@ -30,7 +31,7 @@ function stats(towns: number) {
     homes += list.length - 1; // last home is cut short when the town fills
     homePeople += list.reduce((a, b) => a + b, 0) - list[list.length - 1];
   }
-  return { household: homePeople / homes, under15: under15 / n, over65: over65 / n, htn: htn / adults, dm: dm / adults };
+  return { household: homePeople / homes, under15: under15 / n, over65: over65 / n, htn: htn / adults, dm: dm / adults, online: online / n };
 }
 
 describe('Iraq profile', () => {
@@ -98,5 +99,78 @@ describe('Iraq profile', () => {
     const w = new World({ seed: 1 });
     expect(w.profile.id).toBe('generic');
     expect(w.map.slot('hospital').name).toBe('St. Mercy Hospital');
+  });
+});
+
+describe('Erbil profile', () => {
+  it('matches the Kurdistan Region census and keeps Iraqi disease rates', () => {
+    const s = stats(120, 'erbil');
+    expect(s.household).toBeGreaterThan(4.0);
+    expect(s.household).toBeLessThan(4.8); // census KRI: 4.3
+    expect(s.under15).toBeGreaterThan(0.27);
+    expect(s.under15).toBeLessThan(0.35); // census KRI: 31.9%
+    expect(s.htn).toBeGreaterThan(0.32);
+    expect(s.htn).toBeLessThan(0.41);
+  });
+
+  it('is mostly Kurdish-reading, with Kurdish names', async () => {
+    const { erbilProfile } = await import('../src/sim/profiles');
+    const groups = erbilProfile.languages!(25, 0.5);
+    const kurdish = groups.filter(([langs]) => langs.includes('ku')).reduce((a, [, w]) => a + w, 0);
+    expect(kurdish).toBeGreaterThan(0.85);
+    const w = new World({ seed: 3, profile: 'erbil' });
+    expect(erbilProfile.names.male).toContain(w.residents.find((r) => r.sex === 'M')!.firstName);
+  });
+});
+
+describe('Turkey profile', () => {
+  it('matches TurkStat and TURDEP-II targets', () => {
+    const s = stats(150, 'turkey');
+    expect(s.household).toBeGreaterThan(2.7);
+    expect(s.household).toBeLessThan(3.4); // TurkStat 2025: 3.08
+    expect(s.under15).toBeGreaterThan(0.17);
+    expect(s.under15).toBeLessThan(0.25); // about 21%
+    expect(s.over65).toBeGreaterThan(0.08);
+    expect(s.over65).toBeLessThan(0.14); // TurkStat 2024: 10.6%
+    expect(s.htn).toBeGreaterThan(0.27);
+    expect(s.htn).toBeLessThan(0.36); // TURDEP-II: 31.4%
+    expect(s.dm).toBeGreaterThan(0.13);
+    expect(s.dm).toBeLessThan(0.2); // TURDEP-II: 16.5%
+  });
+
+  it('keeps a Monday-Friday week for the family health centre', () => {
+    const w = new World({ seed: 5, profile: 'turkey' });
+    const fhc = w.map.slot('clinicEast');
+    expect(w.map.isOpen(fhc, hm(10), 0)).toBe(true);
+    expect(w.map.isOpen(fhc, hm(10), 6)).toBe(false);
+  });
+});
+
+describe('Internet use', () => {
+  it('follows the national surveys', () => {
+    expect(stats(80, 'iraq').online).toBeCloseTo(0.817, 1); // DataReportal 2025
+    const tr = stats(80, 'turkey').online;
+    expect(tr).toBeGreaterThan(0.72);
+    expect(tr).toBeLessThan(0.88);
+  });
+
+  it('keeps everyone online in the generic town', () => {
+    const w = new World({ seed: 2 });
+    expect(w.residents.every((r) => r.traits.online)).toBe(true);
+  });
+
+  it('does not change anything else about the town', () => {
+    // Internet use has its own random stream: two towns with the same seed are
+    // identical apart from it, and older results stay comparable.
+    const a = new World({ seed: 11, profile: 'iraq' });
+    const b = new World({ seed: 11, profile: { ...iraqProfile, online: undefined } });
+    const strip = (w: World) => w.residents.map((r) => ({ ...r, traits: { ...r.traits, online: true } }));
+    expect(strip(a)).toEqual(strip(b));
+    expect(a.residents.some((r) => !r.traits.online)).toBe(true);
+  });
+
+  it('keeps offline residents from adopting any app', () => {
+    const w = new World({ seed: 4, profile: 'iraq' });
+    for (const r of w.residents) if (!r.traits.online) expect(r.apps).toEqual([]);
   });
 });

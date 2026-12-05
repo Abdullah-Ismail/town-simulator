@@ -23,6 +23,9 @@ let adults = 0;
 let htn = 0;
 let dm = 0;
 let fullHomePeople = 0;
+let online = 0;
+let online1674 = 0;
+let people1674 = 0;
 const lf = { F: { pop: 0, lf: 0, unemployed: 0 }, M: { pop: 0, lf: 0, unemployed: 0 } };
 const jobs: Record<string, number> = {};
 
@@ -31,6 +34,11 @@ for (let seed = 1; seed <= towns; seed++) {
   const byHome = new Map<number, typeof w.residents>();
   for (const r of w.residents) {
     people++;
+    if (r.traits.online) online++;
+    if (r.age >= 16 && r.age <= 74) {
+      people1674++;
+      if (r.traits.online) online1674++;
+    }
     if (r.age < 15) under15++;
     if (r.age >= 65) over65++;
     if (r.age >= 18) {
@@ -68,6 +76,8 @@ const rows: [string, string][] = [
   ['Labour force participation, women 15+', pct(lf.F.lf, lf.F.pop)],
   ['Unemployment, men', pct(lf.M.unemployed, lf.M.lf)],
   ['Unemployment, women', pct(lf.F.unemployed, lf.F.lf)],
+  ['Use the internet, everyone', pct(online, people)],
+  ['Use the internet, ages 16-74', pct(online1674, people1674)],
 ];
 for (const [k, v] of rows) console.log(`${k.padEnd(48)} ${v}`);
 console.log('\nOccupations per 100 residents:');

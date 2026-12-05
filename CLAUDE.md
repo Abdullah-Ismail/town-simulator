@@ -34,7 +34,7 @@ The bridge needs the e-health app running at http://localhost:3000 with `SIM_MOD
 
 ## Code map
 
-- `src/sim/` pure simulation (no DOM/Phaser): `world.ts` main loop, `health.ts` illness, `behavior/` brains, `profiles/` (`generic`, `iraq`, calibrated in [docs/calibration.md](docs/calibration.md)).
+- `src/sim/` pure simulation (no DOM/Phaser): `world.ts` main loop, `health.ts` illness, `behavior/` brains, `profiles/` (`generic`, `iraq`, `erbil`, `turkey`; Iraq calibrated in [docs/calibration.md](docs/calibration.md), the others in [docs/profiles.md](docs/profiles.md)).
 - `src/integration/` generic app-testing layer: adapter interface, HTTP client with per-resident sessions, lockstep runner, shared report sections.
 - `src/adapters/ehealth/` the e-health adapter (roster pairing, plugin behaviour, report).
 - `src/render/`, `src/ui/` Phaser scenes (`IsoScene` 2.5D default, `TownScene` flat via `?view=flat`) and side panel.

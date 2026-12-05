@@ -169,6 +169,10 @@ No survey data was used for these; they reflect common practice and should be ch
 
 Used by app tests to find residents an app's languages leave out (`languages` in an app test). Not calibrated: Babil is overwhelmingly Arabic-speaking, so about 97% read Arabic only or Arabic plus English and about 3% read Kurdish and Arabic. Reading English is commoner among younger and more tech-savvy residents (about 25% of teenagers, up to about 50% of tech-savvy adults under 40, about 5% over 60). Replace with survey data when available.
 
+## Internet use
+
+Residents who do not use the internet never use an app. DataReportal (Digital 2025: Iraq) puts internet users at 81.7% of the whole population. Generated towns: 81.1% (89% of ages 16-74). The split by age is an **assumption**: about 40% of under-6s (through a parent's phone), 85% of 6-12s, 95% of teenagers, 96% of adults under 40, 88% at 40-59 and 55% at 60+, women 5% less often than men. See [profiles.md](profiles.md#internet-use-all-profiles).
+
 ## Weather (assumption, looks only)
 
 The browser town shows clear skies, clouds, rain and dust storms, and a temperature under the clock. Weather changes in 6-hour spells drawn from monthly chances and the seed. It does **not** change what residents do, so it has no effect on health figures or app test results.
@@ -185,7 +189,7 @@ Used by app tests for budgets (`details.budget` for shoppers). Monthly personal 
 - Pharmacies and self-medication, which are a common first step in Iraq.
 - Going straight to a hospital emergency department instead of a PHC centre.
 - Children out of school (an estimated two million in 2024 [11]).
-- Regional differences (for example the Kurdistan Region, which has its own Ministry of Health).
+- Regional differences beyond the `erbil` profile (see [profiles.md](profiles.md)); the Kurdistan Region also has its own Ministry of Health.
 
 ## What would make this stronger
 

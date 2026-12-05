@@ -21,7 +21,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 
 ## Wider reach
 
-- [ ] **12. More country and city profiles.** Towns built from real population, income and phone-use data for other places (today: `generic` and `iraq`).
+- [x] **12. More country and city profiles.** Two new places, `erbil` (Kurdistan Region of Iraq: Kurdish names and language, smaller families) and `turkey` (a central Turkish town: Mon-Fri week, family health centres, lira), each calibrated to official figures with sources. Every profile can now say how many people use the internet; offline residents never use an app and the report counts them. See [profiles.md](profiles.md).
 
 ## Parked
 
