@@ -174,3 +174,24 @@ describe('Internet use', () => {
     for (const r of w.residents) if (!r.traits.online) expect(r.apps).toEqual([]);
   });
 });
+
+describe('Your own place', () => {
+  it('loads a profile file written from the template', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { loadProfile } = await import('../src/integration/loadProfile');
+    const file = join(mkdtempSync(join(tmpdir(), 'town-')), 'harbour.ts');
+    execFileSync(process.execPath, ['--import', 'tsx', 'scripts/new-profile.ts', '--name', 'Harbour Town', '--out', file]);
+    const p = await loadProfile(file);
+    expect(p.id).toBe('harbour-town');
+    const w = new World({ seed: 1, profile: p.id });
+    expect(w.profile.name).toBe('Harbour Town');
+    expect(w.residents.length).toBe(100);
+  });
+
+  it('uses the generic town by default', () => {
+    expect(new World({ seed: 1 }).profile.id).toBe('generic');
+  });
+});

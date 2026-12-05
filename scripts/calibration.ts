@@ -4,14 +4,14 @@
  * Averages over many seeds so the numbers are stable.
  */
 import { MONTHS } from '../src/sim/clock';
-import { profileById } from '../src/sim/profiles';
+import { loadProfile } from '../src/integration/loadProfile';
 import { World } from '../src/sim/world';
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
-const profile = profileById(arg('profile', 'iraq'));
+const profile = await loadProfile(arg('profile', 'generic'));
 const towns = Number(arg('towns', '200'));
 const seasonDays = Number(arg('season-days', '0'));
 

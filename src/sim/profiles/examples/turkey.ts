@@ -1,7 +1,7 @@
-import { hm } from '../clock';
-import { hire, shift, week, type Member, type TownProfile } from '../profile';
-import type { Rng } from '../rng';
-import type { ChronicCondition, Occupation, Resident, Shift } from '../types';
+import { hm } from '../../clock';
+import { hire, shift, week, type Member, type TownProfile } from '../../profile';
+import type { Rng } from '../../rng';
+import type { ChronicCondition, Occupation, Resident, Shift } from '../../types';
 
 /**
  * A neighbourhood in a mid-sized town in central Turkey (Türkiye). Calibrated

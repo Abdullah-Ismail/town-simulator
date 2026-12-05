@@ -17,6 +17,7 @@
  * Any other `--name value` pairs are passed to the adapter.
  * Writes results/<adapter>-<time>.html and .json.
  */
+import { loadProfile } from '../src/integration/loadProfile';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compareHtml, compareReports } from '../src/integration/compare';
@@ -44,7 +45,7 @@ if (args.list || (!args.adapter && !args['adapter-file'])) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--start YYYY-MM-DD] [--strict-order] [--compare-to <before.json>] [--scenario rush|holiday|exam-week|load-10x|bad-internet[,...]] [--stress-day N] [--out <folder>]');
+  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq|erbil|turkey|./my-town.ts] [--start YYYY-MM-DD] [--strict-order] [--compare-to <before.json>] [--scenario rush|holiday|exam-week|load-10x|bad-internet[,...]] [--stress-day N] [--out <folder>]');
   process.exit(args.list ? 0 : 1);
 }
 
@@ -62,8 +63,8 @@ async function loadAdapter(): Promise<AppAdapter> {
 }
 
 const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, scenario, 'stress-day': stressDay, ...rest } = args;
-loadAdapter()
-  .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, start, strictOrder: strict === 'true', scenario, stressDay: stressDay ? Number(stressDay) : undefined, adapterFile, outDir: out, options: rest }))
+Promise.all([loadAdapter(), profile ? loadProfile(profile) : undefined])
+  .then(([adapter, p]) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile: p?.id, url, start, strictOrder: strict === 'true', scenario, stressDay: stressDay ? Number(stressDay) : undefined, adapterFile, outDir: out, options: rest }))
   .then(({ report, files }) => {
     console.log(`\nScore: ${report.score.score}/100 (${report.score.grade})${report.score.cappedBy ? `, held down because ${report.score.cappedBy}` : ''}\n  ` + report.score.parts.map((p) => `${p.name} ${p.score}`).join(', '));
     if (report.score.problems.length) {

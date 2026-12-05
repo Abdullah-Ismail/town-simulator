@@ -13,7 +13,7 @@ Two repositories work together:
 | [Abdullah-Ismail/E-health-](https://github.com/Abdullah-Ismail/E-health-) | The app itself: Next.js 14 + PostgreSQL patient portal, doctor dashboard, hospital view, pharmacy view, FHIR API. |
 | **this repo** (Abdullah-Ismail/town-simulator) | A **generic test bed**: a browser/headless agent-based town of ~100 residents who live, get sick and use apps. Any app can plug in through an *adapter*; the e-health app is the first one (`src/adapters/ehealth/`). |
 
-The simulator must stay app-agnostic. Everything e-health specific lives in `src/adapters/ehealth/`; the shared machinery is `src/integration/`.
+The simulator must stay app-agnostic and world-neutral: `generic` is the default town, real places are optional examples. Everything e-health specific lives in `src/adapters/ehealth/`; the shared machinery is `src/integration/`.
 
 ## Run it
 
@@ -34,7 +34,7 @@ The bridge needs the e-health app running at http://localhost:3000 with `SIM_MOD
 
 ## Code map
 
-- `src/sim/` pure simulation (no DOM/Phaser): `world.ts` main loop, `health.ts` illness, `behavior/` brains, `profiles/` (`generic`, `iraq`, `erbil`, `turkey`; Iraq calibrated in [docs/calibration.md](docs/calibration.md), the others in [docs/profiles.md](docs/profiles.md)).
+- `src/sim/` pure simulation (no DOM/Phaser): `world.ts` main loop, `health.ts` illness, `behavior/` brains, `profiles/` (`generic` is the default everywhere; `examples/` holds `iraq`, `erbil`, `turkey` as optional calibrated examples, see [docs/profiles.md](docs/profiles.md); anyone adds their own place with `npm run new-profile`, see [docs/add-your-place.md](docs/add-your-place.md)).
 - `src/integration/` generic app-testing layer: adapter interface, HTTP client with per-resident sessions, lockstep runner, shared report sections.
 - `src/adapters/ehealth/` the e-health adapter (roster pairing, plugin behaviour, report).
 - `src/render/`, `src/ui/` Phaser scenes (`IsoScene` 2.5D default, `TownScene` flat via `?view=flat`) and side panel.

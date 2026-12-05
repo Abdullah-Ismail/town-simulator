@@ -1,0 +1,59 @@
+/**
+ * Town profile: __NAME__.
+ *
+ * A profile makes the simulated town behave like a real place. Start from the
+ * generic town and change only what is different where you live. Every number
+ * should have a source (a census, a national survey, a ministry report) or be
+ * marked as an assumption, so others can check it.
+ *
+ * Use it:   npm run sim -- --profile "__FILE__" --days 7
+ * Check it: npm run calibrate -- --profile "__FILE__" --towns 200
+ * Test an app with it: npm run bridge -- --adapter-file <adapter> --profile "__FILE__"
+ *
+ * For a fully worked example with sources, see src/sim/profiles/examples/
+ * (iraq.ts, erbil.ts, turkey.ts) and docs/profiles.md.
+ */
+import type { ProfileKit, TownProfile } from '__KIT__';
+
+export default function ({ genericProfile, hm, week }: ProfileKit): TownProfile {
+  // Weekday indices: 0 Mon, 1 Tue, 2 Wed, 3 Thu, 4 Fri, 5 Sat, 6 Sun.
+  const restDays = [5, 6]; // TODO: the weekend where you live
+  const workDays = week.working(restDays);
+
+  return {
+    ...genericProfile,
+    id: '__ID__',
+    name: '__NAME__',
+    description: 'TODO: one line on what this is calibrated to (and the main sources).',
+    restDays,
+
+    // TODO: common first and family names (about 30 of each).
+    names: genericProfile.names,
+
+    // TODO (optional): opening hours and names of the town's buildings.
+    buildings: {
+      ...genericProfile.buildings,
+      clinicEast: { name: 'Health Centre', hours: { start: hm(8), end: hm(17) }, days: workDays, waitMinutes: [15, 60] },
+    },
+
+    // TODO: when people eat and sleep.
+    routine: { lunch: [hm(12, 30), hm(13)], dinner: [hm(19), hm(19, 30)], adultBedtime: hm(23), adultWake: hm(7) },
+
+    // TODO: monthly income by job, in your currency (source: a wage survey or the minimum wage).
+    money: {
+      currency: 'USD',
+      monthlyIncome: (occupation) =>
+        ({ doctor: 9000, nurse: 4500, police: 4000, teacher: 4000, office: 4000, shop: 2600, barista: 2400, trainer: 3000, retired: 1800, homemaker: 0, unemployed: 0, student: 0, none: 0 })[occupation],
+    },
+
+    // TODO: which languages people read (ISO codes) and how many.
+    languages: () => [[['en'], 1]],
+
+    // TODO: share of people who use the internet, by age (source: a national ICT survey or DataReportal).
+    online: (age) => (age < 6 ? 0.3 : age < 65 ? 0.95 : 0.6),
+
+    // Also worth changing when you have data: household(rng) for family shapes and
+    // ages, chronic(age, sex, rng) for long-term illness, assignJobs for work, season
+    // for when illness peaks, climate for the weather. See the examples.
+  };
+}

@@ -2,9 +2,11 @@
 
 A **town profile** makes the same simulator behave like a real place: who lives there, family sizes, ages, the working week, opening hours, jobs, illness, money, languages, internet use and weather. Pick one with `?profile=<id>` in the browser or `--profile <id>` on the command line. Any app test (shop, training, e-health...) can run in any profile, so you can see how an app does with people from different countries.
 
+The town is **generic by default**. The other three are **optional worked examples** of real places (code in `src/sim/profiles/examples/`), each calibrated with sources. To add your own country or city, see [add-your-place.md](add-your-place.md).
+
 | Profile | Place | Week | Language | Money | Detailed notes |
 | --- | --- | --- | --- | --- | --- |
-| `generic` | Neutral baseline, not a real country | Mon-Fri | English | USD | none (not calibrated) |
+| `generic` (default) | Neutral town, not a real country | Mon-Fri | English | USD | none (not calibrated) |
 | `iraq` | Neighbourhood in a central Iraqi city (Babil) | Sun-Thu | Arabic | IQD | [calibration.md](calibration.md) |
 | `erbil` | Neighbourhood in Erbil, Kurdistan Region of Iraq | Sun-Thu | Kurdish (Sorani), many also read Arabic | IQD | below |
 | `turkey` | Mid-sized town in central Turkey | Mon-Fri | Turkish | TRY | below |
@@ -69,7 +71,7 @@ A separate profile with a Monday-Friday week, family health centres (Aile SaÄŸlÄ
 
 ## Adding a profile for another place
 
-1. Copy the closest profile in `src/sim/profiles/` (or, for another Iraqi city, reuse `iraqiTown()` the way `erbil.ts` does) and list it in `src/sim/profiles/index.ts`.
+1. Run `npm run new-profile -- --name "Your place"` (see [add-your-place.md](add-your-place.md)), or copy the closest example in `src/sim/profiles/examples/` (for another Iraqi city, reuse `iraqiTown()` the way `erbil.ts` does).
 2. Fill in household shapes, age structure, chronic disease rates, the working week and hours, jobs, money, languages, internet use and climate, each with a source or marked as an assumption.
 3. Run `npm run calibrate -- --profile <id> --towns 400` and tune until the towns land near the targets; add a test in `tests/profiles.test.ts`.
 4. Add a section here with the targets, results and sources.

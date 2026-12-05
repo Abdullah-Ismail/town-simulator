@@ -54,7 +54,7 @@ The same engine can stand in for different real places. A **profile** (`src/sim/
 | `generic` (default) | The original neutral town, Monday to Friday week. |
 | `iraq` | A neighbourhood in an Iraqi city, calibrated to the 2024 census, the MoH/WHO STEPS 2015 survey, the 2021 Labour Force Survey and WHO workforce data: Friday-Saturday weekend, public PHC centre on government hours, doctors' private evening clinics, double-shift school, winter flu and late-summer diarrhoea. Every figure and its source is in [docs/calibration.md](docs/calibration.md). |
 
-To add a country, copy `src/sim/profiles/iraq.ts`, change the numbers, list it in `src/sim/profiles/index.ts` and document the sources. Adapters can pick a default profile; the e-health adapter uses `iraq`.
+To add your own country or city: `npm run new-profile -- --name "Your place"` ([docs/add-your-place.md](docs/add-your-place.md)). Iraq, Erbil and Turkey are optional worked examples in `src/sim/profiles/examples/`. Adapters can pick a default profile; the e-health adapter uses `iraq`.
 
 ## What's in phase 1
 
