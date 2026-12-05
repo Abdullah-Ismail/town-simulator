@@ -118,7 +118,7 @@ The run prints the key findings and writes `results/<id>-<time>.html` (for peopl
 1. **What worked**: journeys with a high success rate.
 2. **Where people got stuck**: for each failing journey, the step, how often, and the error. Then open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
 3. **API health**: routes with errors, and slow ones (the report flags any route whose 95th percentile is over 1 s).
-4. **Next step**: offer to fix the bugs found and rerun with the "Repeat this run" command from the end of the report (reset the app's data first). A changed result fingerprint shows the app now behaves differently.
+4. **Next step**: offer to fix the bugs found and rerun with the "Repeat this run" command from the end of the report plus `--compare-to <the first run's .json>` (reset the app's data first). The comparison shows what got better and anything the fix made worse elsewhere.
 
 Give them the HTML report file. Keep `town-test/adapter.ts` in their project so they can rerun it after changes; `results/` should not be committed.
 

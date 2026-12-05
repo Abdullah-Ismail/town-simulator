@@ -14,6 +14,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Run score**: every report opens with a 0-100 score, a grade, "Fix these first" and a task table (journeys and the e-health adapter both report tasks).
 
+- **Before/after**: `--compare-to` and `npm run compare` show what changed between two versions of an app.
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)
