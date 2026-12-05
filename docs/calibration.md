@@ -165,6 +165,10 @@ No survey data was used for these; they reflect common practice and should be ch
 - University students: the town has no university, so young adults who study have no fixed daytime place.
 - Public sector share of remaining office jobs: 60% public, 40% private.
 
+## Languages (assumption)
+
+Used by app tests to find residents an app's languages leave out (`languages` in an app test). Not calibrated: Babil is overwhelmingly Arabic-speaking, so about 97% read Arabic only or Arabic plus English and about 3% read Kurdish and Arabic. Reading English is commoner among younger and more tech-savvy residents (about 25% of teenagers, up to about 50% of tech-savvy adults under 40, about 5% over 60). Replace with survey data when available.
+
 ## What is not modelled yet
 
 - Summer working hours and heat-related illness (heat stress is a real summer burden in Iraq).

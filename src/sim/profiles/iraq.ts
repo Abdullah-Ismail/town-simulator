@@ -288,4 +288,15 @@ export const iraqProfile: TownProfile = {
     foodPoisoning: [0.6, 0.6, 0.7, 0.9, 1.1, 1.4, 1.6, 1.7, 1.5, 1.1, 0.8, 0.6],
   },
   defaultStartMonth: 0,
+  // Assumption, not a measured figure (see docs/calibration.md): a Babil town is
+  // Arabic-speaking; English reading is commoner among younger, tech-savvy
+  // residents; a small Kurdish-speaking minority.
+  languages: (age, techSavvy) => {
+    const english = age < 18 ? 0.25 : age < 40 ? 0.35 * (0.5 + techSavvy) : age < 60 ? 0.2 * (0.5 + techSavvy) : 0.05;
+    return [
+      [['ar'], 0.97 - english],
+      [['ar', 'en'], english],
+      [['ku', 'ar'], 0.03],
+    ];
+  },
 };
