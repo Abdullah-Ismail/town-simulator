@@ -181,9 +181,9 @@ export function buildRunReport(args: {
       .filter((x) => x.errors > 0)
       .slice(0, 3)
       .map((x) => `${x.route} (${x.errors}: ${x.topError})`);
-    findings.push(`${api.errors} of ${api.calls} API calls failed. Most: ${worst.join('; ')}.`);
+    findings.push(`${api.errors} of ${api.calls} requests to the app failed. Most: ${worst.join('; ')}.`);
   } else if (api.calls) {
-    findings.push(`All ${api.calls} API calls succeeded.`);
+    findings.push(`All ${api.calls} requests to the app worked.`);
   } else {
     findings.push('The app received no API calls. Check that residents adopt the app and that its journeys can start.');
   }

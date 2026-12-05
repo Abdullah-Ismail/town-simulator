@@ -100,78 +100,82 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
     ctx.client.networkRng = new Rng(opts.seed * 7919 + 17);
   }
 
-  await adapter.connect(ctx);
-  const plugin = adapter.plugin(ctx);
-  ctx.world.installPlugin(plugin);
-  const eligible = ctx.world.residents.filter((r) => adapter.isEligible?.(r) ?? true);
-  const appUsers = ctx.world.residents.filter((r) => r.apps.includes(plugin.id)).length;
-  log(`${adapter.name} at ${ctx.client.baseUrl}: ${eligible.length} residents could use it, ${appUsers} do. Sim day 1 = ${ctx.baseDate.toDateString()}`);
-  log(`Town profile: ${world.profile.name}`);
-  for (const line of ctx.stress?.describe() ?? []) log(`Stress: ${line}`);
-  log('');
+  try {
+    await adapter.connect(ctx);
+    const plugin = adapter.plugin(ctx);
+    ctx.world.installPlugin(plugin);
+    const eligible = ctx.world.residents.filter((r) => adapter.isEligible?.(r) ?? true);
+    const appUsers = ctx.world.residents.filter((r) => r.apps.includes(plugin.id)).length;
+    log(`${adapter.name} at ${ctx.client.baseUrl}: ${eligible.length} residents could use it, ${appUsers} do. Sim day 1 = ${ctx.baseDate.toDateString()}`);
+    log(`Town profile: ${world.profile.name}`);
+    for (const line of ctx.stress?.describe() ?? []) log(`Stress: ${line}`);
+    log('');
 
-  await adapter.beforeRun?.(ctx);
-  recorder.record(world);
-  for (let d = 0; d < opts.days; d++) {
-    for (let h = 0; h < 24; h++) {
-      // Same as advance(60), in steps so the replay gets a frame every 10 minutes.
-      for (let m = 0; m < 60; m += FRAME_MINUTES) {
-        ctx.world.advance(FRAME_MINUTES);
-        recorder.record(world);
+    await adapter.beforeRun?.(ctx);
+    recorder.record(world);
+    for (let d = 0; d < opts.days; d++) {
+      for (let h = 0; h < 24; h++) {
+        // Same as advance(60), in steps so the replay gets a frame every 10 minutes.
+        for (let m = 0; m < 60; m += FRAME_MINUTES) {
+          ctx.world.advance(FRAME_MINUTES);
+          recorder.record(world);
+        }
+        await adapter.flush();
       }
-      await adapter.flush();
+      const snap = ctx.world.history[ctx.world.history.length - 1];
+      const failed = ctx.client.calls.filter((c) => !c.ok).length;
+      log(
+        `day ${String(d + 1).padStart(2)}  ill ${String(snap.ill).padStart(3)}  hospital ${snap.hospitalized}  ` +
+          `api ${ctx.client.calls.length} (${failed} failed)${adapter.dailyStatus ? '  ' + adapter.dailyStatus(ctx) : ''}`,
+      );
     }
-    const snap = ctx.world.history[ctx.world.history.length - 1];
-    const failed = ctx.client.calls.filter((c) => !c.ok).length;
-    log(
-      `day ${String(d + 1).padStart(2)}  ill ${String(snap.ill).padStart(3)}  hospital ${snap.hospitalized}  ` +
-        `api ${ctx.client.calls.length} (${failed} failed)${adapter.dailyStatus ? '  ' + adapter.dailyStatus(ctx) : ''}`,
-    );
-  }
-  await adapter.afterRun?.(ctx);
+    await adapter.afterRun?.(ctx);
 
-  const report = buildRunReport({
-    run: {
-      adapter: adapter.id,
+    const report = buildRunReport({
+      run: {
+        adapter: adapter.id,
+        adapterName: adapter.name,
+        days: opts.days,
+        seed: opts.seed,
+        profile: world.profile.id,
+        profileName: world.profile.name,
+        baseUrl: ctx.client.baseUrl,
+        baseDate: ctx.baseDate.toISOString(),
+        residents: ctx.world.residents.length,
+        eligible: eligible.length,
+        appUsers,
+        wallSeconds: (Date.now() - t0) / 1000,
+        start: localDate(baseDate),
+        strictOrder: ctx.strictOrder,
+        repeatCommand: repeatCommand(adapter, opts, baseDate),
+        scenarios: ctx.stress?.describe(),
+        healthOutcomes: adapter.healthOutcomes ?? true,
+      },
+      calls: ctx.client.calls,
+      events: ctx.world.bus.history,
+      eligible,
+      appId: plugin.id,
+      adapter: adapter.report(ctx),
+      stress: ctx.stress,
+    });
+
+    const outDir = opts.outDir ?? 'results';
+    mkdirSync(outDir, { recursive: true });
+    const base = join(outDir, `${adapter.id}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
+    writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
+    writeFileSync(`${base}.html`, runReportHtml(report));
+    const replay = recorder.build(world, { ...worldOptions, population: world.residents.length }, {
       adapterName: adapter.name,
       days: opts.days,
-      seed: opts.seed,
-      profile: world.profile.id,
-      profileName: world.profile.name,
-      baseUrl: ctx.client.baseUrl,
-      baseDate: ctx.baseDate.toISOString(),
-      residents: ctx.world.residents.length,
-      eligible: eligible.length,
-      appUsers,
-      wallSeconds: (Date.now() - t0) / 1000,
-      start: localDate(baseDate),
-      strictOrder: ctx.strictOrder,
-      repeatCommand: repeatCommand(adapter, opts, baseDate),
-      scenarios: ctx.stress?.describe(),
-      healthOutcomes: adapter.healthOutcomes ?? true,
-    },
-    calls: ctx.client.calls,
-    events: ctx.world.bus.history,
-    eligible,
-    appId: plugin.id,
-    adapter: adapter.report(ctx),
-    stress: ctx.stress,
-  });
-
-  const outDir = opts.outDir ?? 'results';
-  mkdirSync(outDir, { recursive: true });
-  const base = join(outDir, `${adapter.id}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
-  writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
-  writeFileSync(`${base}.html`, runReportHtml(report));
-  const replay = recorder.build(world, { ...worldOptions, population: world.residents.length }, {
-    adapterName: adapter.name,
-    days: opts.days,
-    start: report.run.start,
-    score: report.score.score,
-    grade: report.score.grade,
-    scenarios: report.run.scenarios,
-    repeatCommand: report.run.repeatCommand,
-  });
-  writeFileSync(`${base}.replay.json`, JSON.stringify(replay));
-  return { report, files: [`${base}.html`, `${base}.json`, `${base}.replay.json`] };
+      start: report.run.start,
+      score: report.score.score,
+      grade: report.score.grade,
+      scenarios: report.run.scenarios,
+      repeatCommand: report.run.repeatCommand,
+    });
+    writeFileSync(`${base}.replay.json`, JSON.stringify(replay));
+    return { report, files: [`${base}.html`, `${base}.json`, `${base}.replay.json`] };
+  } finally {
+    await adapter.close?.();
+  }
 }

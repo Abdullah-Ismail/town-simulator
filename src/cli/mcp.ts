@@ -35,20 +35,28 @@ function reportDigest(r: RunReport): object {
 }
 
 export function createServer(): McpServer {
-  const server = new McpServer({ name: 'town-tester', version: '0.2.0' });
+  const server = new McpServer({ name: 'town-tester', version: '0.3.0' });
   const inApp = (app: string | undefined, file: string | undefined) => resolve(app ?? '.', file ?? DEFAULT_TEST);
 
   server.registerTool(
     'detect_api',
     {
       title: 'Find an app\'s API',
-      description: 'Look for the API of a web app: first an OpenAPI/Swagger document on the running app, then one in its folder, then routes in its code (Next.js, Express, Fastify, NestJS, FastAPI, Flask...). Returns the endpoints and how a first test would use them. Writes nothing.',
-      inputSchema: { url: z.string().optional().describe('Where the app runs, e.g. http://localhost:3000'), app_dir: z.string().optional().describe('The app\'s source folder (default: current folder)') },
+      description:
+        'Look for the API of a web app: first an OpenAPI/Swagger document on the running app, then one in its folder, then routes in its code (Next.js, Express, Fastify, NestJS, FastAPI, Flask...). When there is no API (or browser is true) it visits the running site in a real browser instead and maps its pages, forms and buttons (needs Playwright). Returns what a first test would use. Writes nothing and creates no accounts.',
+      inputSchema: {
+        url: z.string().optional().describe('Where the app runs, e.g. http://localhost:3000'),
+        app_dir: z.string().optional().describe('The app\'s source folder (default: current folder)'),
+        browser: z.boolean().optional().describe('Look at the web pages in a browser even if an API is found'),
+      },
     },
-    async ({ url, app_dir }) => {
+    async ({ url, app_dir, browser }) => {
       try {
-        const d = await detect({ url, app: app_dir ?? '.' });
-        return text(d.summary.join('\n') + '\n\n' + JSON.stringify({ endpoints: d.discovery.endpoints.map((e) => `${e.method} ${d.discovery.basePath}${e.path}`), auth: d.discovery.auth }, null, 2));
+        const d = await detect({ url, app: app_dir ?? '.', browser: browser ? true : undefined, signUp: false });
+        const details = d.site
+          ? { pages: d.site.pages, forms: d.site.forms.map((f) => ({ page: f.page, kind: f.kind, fields: f.fields.map((x) => `${x.key} (${x.type})`), submit: f.submit, membersOnly: f.needsLogin })), buttons: d.site.actions }
+          : { endpoints: d.discovery.endpoints.map((e) => `${e.method} ${d.discovery.basePath}${e.path}`), auth: d.discovery.auth };
+        return text(d.summary.join('\n') + '\n\n' + JSON.stringify(details, null, 2));
       } catch (e) {
         return fail(e);
       }
@@ -59,17 +67,18 @@ export function createServer(): McpServer {
     'create_test',
     {
       title: 'Write a first town test',
-      description: `Find the app's API and write a first test file (journeys: sign up, log in, browse, open one item, create something) to <app_dir>/${DEFAULT_TEST}. Returns the file. Edit it afterwards to add the journeys real users do. Does not overwrite an existing file unless force is true.`,
+      description: `Find the app's API and write a first test file (journeys: sign up, log in, browse, open one item, create something) to <app_dir>/${DEFAULT_TEST}. With no API (or browser: true) it explores the running site in a real browser and writes a browser test instead: residents click links and buttons by their text and fill forms by their labels, about half on a phone (needs Playwright: npm i -D playwright && npx playwright install chromium). Exploring signs up one test account. Returns the file. Edit it afterwards to add the journeys real users do. Does not overwrite an existing file unless force is true.`,
       inputSchema: {
         url: z.string().optional().describe('Where the app runs (default http://localhost:3000)'),
         app_dir: z.string().optional().describe('The app\'s source folder (default: current folder)'),
         name: z.string().optional().describe('App name for the report'),
         force: z.boolean().optional().describe('Overwrite an existing test file'),
+        browser: z.boolean().optional().describe('Write a browser test (through the web pages) even if an API is found; false = never use the browser'),
       },
     },
-    async ({ url, app_dir, name, force }) => {
+    async ({ url, app_dir, name, force, browser }) => {
       try {
-        const r = await init({ url, app: app_dir, name, force });
+        const r = await init({ url, app: app_dir, name, force, browser });
         const note = r.written ? `Wrote ${r.file}.` : `${r.file} already exists and was left alone (pass force to rewrite).`;
         return text(`${r.summary.join('\n')}\n\n${note}\nRun it with the run_test tool (the app must be running).\n\n${readFileSync(r.file, 'utf8')}`);
       } catch (e) {
@@ -82,7 +91,7 @@ export function createServer(): McpServer {
     'run_test',
     {
       title: 'Run the town against the app',
-      description: 'About 100 simulated residents use the running app over several simulated days, following the journeys in the test file. Returns a score out of 100, what to fix first, plain-language findings and hints, and the path of the HTML report. The app must be running.',
+      description: 'About 100 simulated residents use the running app over several simulated days, following the journeys in the test file (over its API, or in a real browser for browser tests). Returns a score out of 100, what to fix first, plain-language findings and hints, and the path of the HTML report. The app must be running.',
       inputSchema: {
         app_dir: z.string().optional().describe('The app\'s folder (default: current folder)'),
         test_file: z.string().optional().describe(`Test file, relative to app_dir (default ${DEFAULT_TEST})`),
@@ -134,7 +143,7 @@ export function createServer(): McpServer {
     'guide',
     {
       title: 'How to write journeys',
-      description: 'The instructions for writing and fixing town tests (journeys, steps, user groups, realistic behaviour, stress). Read before editing a test file.',
+      description: 'The instructions for writing and fixing town tests (journeys, steps, browser steps with a.ui, user groups, realistic behaviour, stress). Read before editing a test file.',
       inputSchema: {},
     },
     async () => text(readFileSync(resolve(ROOT, 'AGENTS.md'), 'utf8')),

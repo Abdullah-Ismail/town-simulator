@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppAdapter } from '../integration/adapter';
 import { discover, plan, type Discovery, type Plan } from '../integration/discover';
 import { generateAdapter } from '../integration/generate';
+import { crawlSite, generateSiteAdapter, type SiteMap } from '../integration/crawl';
+import { BROWSER_MISSING } from '../integration/browser';
 import { probeApp, type ProbeResult } from '../integration/probe';
 import { kit } from '../integration/journeys';
 import { loadProfile } from '../integration/loadProfile';
@@ -21,14 +23,58 @@ export const DEFAULT_TEST = 'town-test/adapter.ts';
 export interface DetectResult {
   discovery: Discovery;
   plan: Plan;
+  /** The site's pages and forms, when it was explored in a browser. */
+  site?: SiteMap;
   /** Plain-language summary for people and AI tools. */
   summary: string[];
 }
 
-export async function detect(opts: { url?: string; app?: string }): Promise<DetectResult> {
+export async function detect(opts: { url?: string; app?: string; browser?: boolean; signUp?: boolean }): Promise<DetectResult> {
   const discovery = await discover({ url: opts.url, dir: opts.app ? resolve(opts.app) : undefined });
   const p = plan(discovery);
-  return { discovery, plan: p, summary: summarize(discovery, p) };
+  const result: DetectResult = { discovery, plan: p, summary: summarize(discovery, p) };
+  const url = (opts.url ?? 'http://localhost:3000').replace(/\/$/, '');
+  // No API to read (or asked for): look at the web pages instead.
+  if (opts.browser === true || (opts.browser !== false && discovery.source === 'none' && (await isWebsite(url)))) {
+    try {
+      result.site = await crawlSite(url, { signUp: opts.signUp });
+      result.summary = summarizeSite(result.site, opts.browser === true);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (opts.browser === true) throw e;
+      result.summary.push(msg === BROWSER_MISSING ? `The app has web pages but no API was found. To test it through its pages in a real browser, install Playwright (npm i -D playwright && npx playwright install chromium) and run init again.` : `Could not look at the web pages: ${msg}`);
+    }
+  }
+  return result;
+}
+
+/** Does the address answer with a web page? */
+async function isWebsite(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(8000) });
+    return /text\/html/i.test(res.headers.get('content-type') ?? '');
+  } catch {
+    return false;
+  }
+}
+
+/** What the browser found, in plain language. */
+export function summarizeSite(m: SiteMap, asked: boolean): string[] {
+  const out: string[] = [];
+  out.push(asked ? `Looked at the web pages in a browser: ${m.pages.length} pages and ${m.forms.length} forms.` : `No API was found, so the test will use the web pages in a real browser. Looked around: ${m.pages.length} pages and ${m.forms.length} forms.`);
+  const of = (k: string) => m.forms.filter((f) => f.kind === k);
+  const list = (k: string, label: string) => of(k).length && out.push(`${label}: ${of(k).map((f) => f.page).join(', ')}`);
+  const signupForm = of('signup')[0];
+  if (signupForm) out.push(`Sign-up form: ${signupForm.page}${signupForm.steps?.length ? ` (${signupForm.steps.length + 1} steps)` : ''}`);
+  list('login', 'Log-in form');
+  list('search', 'Search');
+  if (of('other').length) out.push(`Other forms: ${of('other').map((f) => `${f.title} (${f.page}${f.needsLogin ? ', members only' : ''})`).join('; ')}`);
+  if (m.actions.length) out.push(`Buttons people press: ${m.actions.map((a) => `"${a.text}" (${a.pages.length} page${a.pages.length === 1 ? '' : 's'})`).join(', ')}`);
+  if (m.pages.some((p) => p.needsLogin)) out.push(`Members-only pages: ${m.pages.filter((p) => p.needsLogin).map((p) => p.path).slice(0, 8).join(', ')}`);
+  out.push(...m.notes);
+  for (const u of m.unlabelled) out.push(`Accessibility: on ${u.page}, ${u.fields.length} field${u.fields.length === 1 ? ' has a label' : 's have labels'} on screen that ${u.fields.length === 1 ? 'is' : 'are'} not linked to the field (${u.fields.slice(0, 4).join(', ')}), so screen readers cannot name ${u.fields.length === 1 ? 'it' : 'them'}.`);
+  if (m.problems.length) out.push(`Already seen while looking around: ${m.problems.slice(0, 4).join('; ')}`);
+  return out;
 }
 
 /** What was found, in plain language. */
@@ -67,10 +113,12 @@ export interface InitResult extends DetectResult {
 }
 
 /** Find the API and write a first test file. Never overwrites unless `force`. */
-export async function init(opts: { url?: string; app?: string; name?: string; out?: string; force?: boolean; probe?: boolean }): Promise<InitResult> {
+export async function init(opts: { url?: string; app?: string; name?: string; out?: string; force?: boolean; probe?: boolean; browser?: boolean }): Promise<InitResult> {
   const app = resolve(opts.app ?? '.');
   const url = (opts.url ?? 'http://localhost:3000').replace(/\/$/, '');
-  const d = await detect({ url, app });
+  const file0 = resolve(app, opts.out ?? DEFAULT_TEST);
+  // Exploring signs up a test account, so only do it when the file will be written.
+  const d = await detect({ url, app, browser: opts.browser, signUp: opts.probe !== false && (!existsSync(file0) || opts.force) });
   let name = opts.name;
   if (!name) {
     try {
@@ -81,12 +129,18 @@ export async function init(opts: { url?: string; app?: string; name?: string; ou
   }
   // Monorepo package names (@scope/source) say little; the folder name is clearer.
   if (name?.includes('/')) name = undefined;
-  name = name ?? d.discovery.title ?? basename(app);
+  name = name ?? d.discovery.title ?? d.site?.title ?? basename(app);
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app';
   const file = resolve(app, opts.out ?? DEFAULT_TEST);
   const shown = relative(process.cwd(), file).replace(/\\/g, '/') || file;
   const runCommand = `npx town-tester run ${shown === DEFAULT_TEST ? '' : `"${shown}" `}--url ${url}`.replace(/\s+/g, ' ').trim();
   if (existsSync(file) && !opts.force) return { ...d, file, written: false, runCommand };
+  if (d.site?.pages.length) {
+    const text = generateSiteAdapter(d.site, { id, name, url, kit: kitImport(file, app), runCommand });
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return { ...d, file, written: true, runCommand };
+  }
   // Routes read from code have no known bodies: try common shapes on the running app.
   let probe: ProbeResult | undefined;
   // Also check which lists a normal user may open, even when the API is documented.
@@ -134,6 +188,8 @@ export async function run(opts: {
   start?: string;
   strictOrder?: boolean;
   quiet?: boolean;
+  /** Show the browser window for browser tests. */
+  headed?: boolean;
   options?: Record<string, string>;
 }): Promise<RunResult> {
   const file = resolve(opts.file ?? DEFAULT_TEST);
@@ -151,7 +207,7 @@ export async function run(opts: {
       scenario: opts.scenario,
       adapterFile: relative(process.cwd(), file),
       outDir: opts.out ?? 'town-test/results',
-      options: opts.options,
+      options: { ...opts.options, ...(opts.headed ? { headed: 'true' } : {}) },
       log: opts.quiet ? () => {} : undefined,
     });
   } catch (e) {
@@ -181,6 +237,7 @@ export function explainError(message: string, url: string): string {
     return `Nothing is answering at ${url}. Start your app first (for example "npm run dev"), then run again, or pass --url with the address it runs on.\n(${message})`;
   if (/Cannot find module|ERR_MODULE_NOT_FOUND/.test(message)) return `The test file imports something that is not installed: ${message}`;
   if (/SyntaxError|Transform failed/.test(message)) return `The test file has a typing mistake that stops it loading: ${message}`;
+  if (/needs Playwright|playwright install/i.test(message)) return message;
   return message;
 }
 

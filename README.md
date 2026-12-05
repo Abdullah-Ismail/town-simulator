@@ -2,7 +2,7 @@
 
 **Test any web app with a simulated town of people.** About 100 residents with their own routines, patience and tech skills sign up to your app, log in and use it over days. You get a plain-English report: what worked, where people got stuck, and which calls failed.
 
-It works with any app that has an HTTP API (Node, Python, Go, anything), and with any AI coding assistant: Claude, ChatGPT/Codex, Gemini, Cursor, Copilot. You can also use it by hand.
+It works with any app that has an HTTP API (Node, Python, Go, anything), and with **any website, even one with no API**: residents then use its pages in a real browser, clicking buttons and filling forms like people, about half of them on a phone. It works with any AI coding assistant (Claude, ChatGPT/Codex, Gemini, Cursor, Copilot), and by hand.
 
 ![The town in 2.5D](docs/screenshot-iso.png)
 
@@ -17,7 +17,19 @@ npx town-tester run --days 3                       # runs the town and prints th
 
 `init` looks for an OpenAPI document, then scans your source (Next.js, Express, Fastify, Koa, Hono, NestJS, FastAPI, Flask, plain Node), then gently tries the running app to learn how sign-up, login and "create" requests look. The test it writes is a normal TypeScript file you can read and edit. Reports go to `town-test/results/` (add that folder to your `.gitignore`).
 
-Until the package is on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester`.
+### No API? Test through the pages
+
+If no API is found (or you pass `--browser`), `init` opens your site in a real browser, follows its links, and maps the pages, forms and buttons, including the members-only pages after signing up one test account. It writes a browser test: residents sign up, look around, search, fill in your forms and press your buttons, each in their own browser with their own login.
+
+```bash
+npm i -D playwright && npx playwright install chromium   # once, in your app's folder
+npx town-tester init --url http://localhost:3000 --browser
+npx town-tester run --days 2                              # add --headed to watch the browser
+```
+
+On top of the usual report you get phone vs computer success, JavaScript errors, broken links, missing images, and a screenshot of what people saw when they got stuck. Try it on the sample training site: `node examples/sample-site/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-site/town-test/adapter.ts --days 2`. It finds all five planted problems, including a button that is hidden on phones.
+
+Browser testing is new in 0.3.0; until that version is on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester` to get it.
 
 Other commands: `npx town-tester detect` (show what was found, write nothing), `npx town-tester compare before.json after.json` (did a change make things better or worse?), `npx town-tester new-profile --name "Your city"`, `npx town-tester help`.
 
@@ -30,7 +42,7 @@ Other commands: `npx town-tester detect` (show what was found, write nothing), `
   { "mcpServers": { "town-tester": { "command": "npx", "args": ["-y", "town-tester", "mcp"] } } }
   ```
 
-  Tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide`.
+  Tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide` (`create_test` with `browser: true` writes a browser test).
 - **Claude skill:** [skills/town-tester/SKILL.md](skills/town-tester/SKILL.md).
 
 ## Watch the town (optional)
@@ -67,6 +79,8 @@ npm run new-test -- --app ../my-app --name "My app" --url http://localhost:3000
 # edit ../my-app/town-test/adapter.ts, start the app with a test database, then
 npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
 ```
+
+Journeys can also use the app's pages in a real browser with `a.ui.open`, `click`, `fill`, `form`, `select`, `check` and `see` (see [AGENTS.md](AGENTS.md#browser-journeys-aui)).
 
 Try it on the sample: `node examples/sample-shop/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7`. It finds the shop's two planted bugs. Residents act like real users: some are impatient, some are not good with technology, some only read Arabic (in the Iraq town), and some give up ([docs/realistic-users.md](docs/realistic-users.md)).
 
