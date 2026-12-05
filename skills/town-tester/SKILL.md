@@ -118,6 +118,7 @@ Restart the app with a clean database before each full run, so accounts from the
 
 The run prints the key findings and writes `results/<id>-<time>.html` (for people) and `.json` (all numbers). Read them, then tell the user, briefly and in plain words:
 
+0. **The replay**: the run also wrote a `.replay.json`; tell the user they can watch it with `npm run dev` and the printed `?replay=` address, and jump straight to each failure.
 0. **The score**: the 0-100 score and grade at the top of the report (and its "held down because..." reason, if any). Then walk through its "Fix these first" list.
 1. **What worked**: journeys with a high success rate.
 2. **Where people got stuck**: for each failing journey, the step, how often, and the error. Then open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).

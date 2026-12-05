@@ -149,7 +149,7 @@ export class IsoScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     const dtSec = Math.min(delta, 100) / 1000;
-    if (this.ctl.speed > 0) this.ctl.world.advance(dtSec * this.ctl.speed);
+    this.ctl.step(dtSec);
     this.drawDynamic();
     this.ctl.tick();
   }

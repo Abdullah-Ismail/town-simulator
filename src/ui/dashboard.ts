@@ -141,6 +141,8 @@ export class Dashboard {
   /** Collect a sample when the sim hour changes. Cheap; call every frame or tick. */
   sample(): void {
     const hour = Math.floor(this.world.clock.minute / 60);
+    // A rewound replay: forget samples from the future.
+    while (this.samples.length && this.samples[this.samples.length - 1].hour > hour) this.samples.pop();
     const last = this.samples[this.samples.length - 1];
     if (last && last.hour === hour) return;
     this.samples.push({ hour, counts: groupCounts(this.world.residents) });

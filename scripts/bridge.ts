@@ -75,6 +75,7 @@ loadAdapter()
     console.log(`\nResult fingerprint: ${report.fingerprint}`);
     console.log(`Repeat this run:    ${report.run.repeatCommand}`);
     console.log(`\nReport: ${files[0]}`);
+    console.log(`Replay: npm run dev, then open http://localhost:5173/?replay=${files[2].replace(/\\/g, '/')}`);
     if (compareTo) {
       const before = JSON.parse(readFileSync(compareTo, 'utf8'));
       const c = compareReports(before, report);

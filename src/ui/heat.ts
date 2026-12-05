@@ -25,6 +25,11 @@ export class HeatField {
   /** Catch up on samples since the last call (call every frame). Returns true if it changed. */
   update(): boolean {
     const now = this.world.clock.minute;
+    if (now < this.lastSample) {
+      // Time went backwards (a replay was rewound): start again from here.
+      this.values.fill(0);
+      this.lastSample = -Infinity;
+    }
     if (now - this.lastSample < SAMPLE_MINUTES) return false;
     // After a big jump only one sample is taken; the field still fades as if time had passed.
     const steps = Number.isFinite(this.lastSample) ? Math.min(200, Math.floor((now - this.lastSample) / SAMPLE_MINUTES)) : 1;

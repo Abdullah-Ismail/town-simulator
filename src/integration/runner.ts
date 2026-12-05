@@ -5,6 +5,7 @@ import type { AdapterContext, AppAdapter } from './adapter';
 import { ApiClient } from './http';
 import { Rng } from '../sim/rng';
 import { activeStress } from './scenarios';
+import { FRAME_MINUTES, ReplayRecorder } from './replay';
 import { buildRunReport, runReportHtml, type RunReport } from './report';
 
 /** YYYY-MM-DD in local time. */
@@ -73,13 +74,16 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   // app's calendar. The town uses the same weekday and month, so weekends,
   // clinic days and seasons line up.
   const baseDate = startDate(opts.start);
-  const world = new World({
+  const worldOptions = {
     seed: opts.seed,
-    profile: opts.profile ?? adapter.defaultProfile,
+    profile: opts.profile ?? adapter.defaultProfile ?? 'generic',
+    population: 100,
     startWeekday: (baseDate.getDay() + 6) % 7,
     startMonth: baseDate.getMonth(),
     startDayOfMonth: Math.min(28, baseDate.getDate()),
-  });
+  };
+  const world = new World(worldOptions);
+  const recorder = new ReplayRecorder();
   const ctx: AdapterContext = {
     world,
     client: new ApiClient({ baseUrl: opts.url ?? adapter.defaultUrl, ...adapter.http }),
@@ -107,9 +111,14 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   log('');
 
   await adapter.beforeRun?.(ctx);
+  recorder.record(world);
   for (let d = 0; d < opts.days; d++) {
     for (let h = 0; h < 24; h++) {
-      ctx.world.advance(60);
+      // Same as advance(60), in steps so the replay gets a frame every 10 minutes.
+      for (let m = 0; m < 60; m += FRAME_MINUTES) {
+        ctx.world.advance(FRAME_MINUTES);
+        recorder.record(world);
+      }
       await adapter.flush();
     }
     const snap = ctx.world.history[ctx.world.history.length - 1];
@@ -154,5 +163,15 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   const base = join(outDir, `${adapter.id}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
   writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
   writeFileSync(`${base}.html`, runReportHtml(report));
-  return { report, files: [`${base}.html`, `${base}.json`] };
+  const replay = recorder.build(world, { ...worldOptions, population: world.residents.length }, {
+    adapterName: adapter.name,
+    days: opts.days,
+    start: report.run.start,
+    score: report.score.score,
+    grade: report.score.grade,
+    scenarios: report.run.scenarios,
+    repeatCommand: report.run.repeatCommand,
+  });
+  writeFileSync(`${base}.replay.json`, JSON.stringify(replay));
+  return { report, files: [`${base}.html`, `${base}.json`, `${base}.replay.json`] };
 }

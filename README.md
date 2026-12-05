@@ -24,6 +24,7 @@ Other commands:
 | `npm run calibrate -- --profile iraq` | Compare a profile's generated towns with its real-world targets |
 | `npm run bridge -- --adapter ehealth --days 14` | Run the town against a real app through its adapter and write a results report (see below) |
 | `npm run bridge -- ... --scenario rush` | Stress test: sale rush, holiday, exam week, 10x users or bad internet ([docs/stress-scenarios.md](docs/stress-scenarios.md)) |
+| `?replay=results/<run>.replay.json` | Play back a finished bridge run in the browser town and jump to each app problem ([docs/replay.md](docs/replay.md)) |
 | `npm run compare -- before.json after.json` | Compare two runs (e.g. two app versions): what got better or worse ([docs/before-after.md](docs/before-after.md)) |
 | `npm run new-test -- --app ../my-app --name "My app"` | Write a starter test (journeys) for any web app, see below |
 | `npm run build` | Type check and build a static site into `dist/` |
