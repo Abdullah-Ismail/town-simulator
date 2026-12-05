@@ -7,6 +7,7 @@ import { AGE_COLORS, toCss } from '../render/palette';
 import { ACTIVITY_LABELS, OCCUPATION_LABELS, categoryOf, describeEvent, fullName, type EventCategory } from './describe';
 import { dayStory, eventThought, thoughtOf } from './thoughts';
 import { Dashboard } from './dashboard';
+import { WEATHER_LABELS, weatherAt } from '../sim/weather';
 
 const SPEEDS = [1, 5, 15, 60, 240];
 const MAX_LOG = 250;
@@ -60,7 +61,8 @@ export class Hud {
     return `
       <header>
         <h1>Town Simulator</h1>
-        <div class="clock" id="clock"></div>
+        <div class="when"><div class="clock" id="clock"></div>
+        <div class="weather" id="weather" title="Weather is for looks only; it does not change what residents do."></div></div>
       </header>
       <section class="controls">
         <div class="speeds" role="group" aria-label="Speed">
@@ -168,6 +170,8 @@ export class Hud {
     this.lastRender = performance.now();
     const w = this.ctl.world;
     this.$('#clock').textContent = w.clock.label();
+    const wx = weatherAt(w.seed, w.profile, w.clock);
+    this.$('#weather').textContent = `${WEATHER_LABELS[wx.kind]} · ${wx.temperature}°C`;
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.speed) === this.ctl.speed);
     });

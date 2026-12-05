@@ -59,6 +59,8 @@ export interface TownProfile {
    * generic town's US-dollar bands.
    */
   money?: { currency: string; monthlyIncome(occupation: Occupation, age: number): number };
+  /** Weather chances and temperatures by month, for the look of the town (see weather.ts). Default: temperate. */
+  climate?: import('./weather').Climate;
 }
 
 export type Member = { age: number; sex: 'F' | 'M' };
