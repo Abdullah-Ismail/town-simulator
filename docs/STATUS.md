@@ -22,6 +22,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Stress scenarios**: `--scenario` for a sale rush, holiday, exam week, 10x users or bad internet, with a during/otherwise comparison in the report.
 
+- **2.5D town**: the browser town is isometric by default (`?view=flat` for the top-down map).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

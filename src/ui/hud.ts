@@ -53,7 +53,8 @@ export class Hud {
           <button data-speed="0" title="Pause (space)">⏸</button>
           ${SPEEDS.map((s) => `<button data-speed="${s}">${s}×</button>`).join('')}
         </div>
-        <div class="hint">Speed is sim minutes per second. Scroll to zoom, drag to pan, click a resident or building.</div>
+        <div class="hint">Speed is sim minutes per second. Scroll to zoom, drag to pan, click a resident or building.
+          <button id="view-toggle" class="link" title="Switch between the 2.5D town and the flat map">${new URLSearchParams(location.search).get('view') === 'flat' ? 'Show 2.5D town' : 'Show flat map'}</button></div>
       </section>
       <section>
         <h2>Town now</h2>
@@ -79,6 +80,12 @@ export class Hud {
   }
 
   private bind(): void {
+    this.root.querySelector('#view-toggle')?.addEventListener('click', () => {
+      const params = new URLSearchParams(location.search);
+      if (params.get('view') === 'flat') params.delete('view');
+      else params.set('view', 'flat');
+      location.search = params.toString();
+    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
       b.addEventListener('click', () => this.setSpeed(Number(b.dataset.speed))),
     );
