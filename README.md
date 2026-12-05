@@ -4,7 +4,7 @@ A top-down 2D, agent-based town that runs in the browser. About 100 residents li
 
 ![The town in 2.5D](docs/screenshot-iso.png)
 
-Click anyone to follow them: a speech bubble says what they are doing ("Heading to FreshMart", "Using symptom-checker: recommends clinic") and the side panel tells their day so far. The town is drawn in 2.5D (isometric) by default; add `?view=flat` (or click "Show flat map") for the original top-down map.
+Click anyone to follow them: a speech bubble says what they are doing ("Heading to FreshMart", "Using symptom-checker: recommends clinic") and the side panel tells their day so far. The side panel has a live dashboard (what everyone is doing, the last 24 hours, app use and problems per hour, a day-by-hour heatmap) and can colour the map by where people spend their time. The town is drawn in 2.5D (isometric) by default; add `?view=flat` (or click "Show flat map") for the original top-down map.
 
 ## Run it
 

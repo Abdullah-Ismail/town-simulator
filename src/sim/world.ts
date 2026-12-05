@@ -56,6 +56,7 @@ export interface Counters {
   admissions: number;
   discharges: number;
   appUses: number;
+  appFailures: number;
 }
 
 /** Activities that are skipped when a resident is too sick. */
@@ -73,7 +74,7 @@ export class World {
   readonly residents: Resident[];
   readonly plugins = new PluginRegistry();
   readonly history: HourSnapshot[] = [];
-  readonly counters: Counters = { illnesses: 0, recoveries: 0, clinicVisits: 0, admissions: 0, discharges: 0, appUses: 0 };
+  readonly counters: Counters = { illnesses: 0, recoveries: 0, clinicVisits: 0, admissions: 0, discharges: 0, appUses: 0, appFailures: 0 };
   brain: Brain;
   readonly seed: number;
   readonly profile: TownProfile;
@@ -158,6 +159,9 @@ export class World {
         break;
       case 'app.used':
         this.counters.appUses++;
+        break;
+      case 'app.failed':
+        this.counters.appFailures++;
         break;
     }
     this.bus.emit(e, this.clock.minute);

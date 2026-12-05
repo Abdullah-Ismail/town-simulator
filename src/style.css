@@ -76,3 +76,10 @@ button.link { background: none; border: none; padding: 0; margin-inline-start: 4
 .story li.health { border-inline-start: 3px solid #e63946; }
 .story li.care { border-inline-start: 3px solid #e9c46a; }
 label.toggle { display: inline-flex; gap: 4px; align-items: center; margin-inline-start: 4px; cursor: pointer; }
+.dash details > summary { list-style: none; display: flex; gap: 6px; align-items: center; margin: 0; }
+.dash details > summary h2 { margin: 0; }
+.dash details > summary::before { content: '▾'; color: var(--muted); font-size: 11px; }
+.dash details:not([open]) > summary::before { content: '▸'; }
+.dash canvas { width: 100%; display: block; background: var(--card); border-radius: 6px; }
+.dash-title { font-size: 11px; color: var(--muted); margin: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
+.viz-tip { position: fixed; z-index: 10; pointer-events: none; background: #0b1520; color: #e6edf3; border: 1px solid #2c3a4b; border-radius: 6px; padding: 4px 8px; font-size: 12px; max-width: 220px; }
