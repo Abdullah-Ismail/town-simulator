@@ -95,6 +95,11 @@ export interface Traits {
   healthConsciousness: number;
   sociability: number;
   techSavvy: number;
+  /**
+   * Uses the internet (has a smartphone or other access). Residents offline
+   * never adopt an app. From the profile's `online` shares; true by default.
+   */
+  online: boolean;
 }
 
 export interface Needs {

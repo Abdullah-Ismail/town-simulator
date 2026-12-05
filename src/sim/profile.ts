@@ -59,6 +59,12 @@ export interface TownProfile {
    * generic town's US-dollar bands.
    */
   money?: { currency: string; monthlyIncome(occupation: Occupation, age: number): number };
+  /**
+   * Share of people of this age and sex who use the internet (0..1), from
+   * national phone and internet surveys. Residents drawn as offline never use
+   * an app. Default: everyone is online.
+   */
+  online?(age: number, sex: 'F' | 'M'): number;
   /** Weather chances and temperatures by month, for the look of the town (see weather.ts). Default: temperate. */
   climate?: import('./weather').Climate;
 }

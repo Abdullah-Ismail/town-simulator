@@ -1,5 +1,5 @@
 import { hm } from '../clock';
-import { hire, shift, week, type Member, type TownProfile } from '../profile';
+import { hire, shift, week, type JobContext, type Member, type TownProfile } from '../profile';
 import type { Rng } from '../rng';
 import type { ChronicCondition, Occupation, Resident, Shift } from '../types';
 
@@ -27,15 +27,17 @@ const SAT_THU = week.except(FRI);
  * births before the mother was 19 are dropped. Tuned so towns match the 2024
  * census: 36.1% under 15 and 5.3 people per household (TFR 3.2 in 2024).
  */
-function childrenFor(motherAge: number, rng: Rng): Member[] {
-  const n = rng.weighted([
-    [2, 0.1],
-    [3, 0.17],
-    [4, 0.24],
-    [5, 0.22],
-    [6, 0.16],
-    [7, 0.11],
-  ]);
+const IRAQ_KIDS: [number, number][] = [
+  [2, 0.1],
+  [3, 0.17],
+  [4, 0.24],
+  [5, 0.22],
+  [6, 0.16],
+  [7, 0.11],
+];
+
+function childrenFor(motherAge: number, rng: Rng, weights: [number, number][] = IRAQ_KIDS): Member[] {
+  const n = rng.weighted(weights);
   const kids: Member[] = [];
   // Eldest child at home: born when the mother was 19-26, and at most 25 now
   // (older children usually marry and leave).
@@ -49,11 +51,53 @@ function childrenFor(motherAge: number, rng: Rng): Member[] {
 
 type Job = [Occupation, number, Shift, ((r: Resident) => boolean)?];
 
+/**
+ * Internet use by age. DataReportal (Digital 2025: Iraq): 81.7% of the whole
+ * population is online. The split by age and sex is an assumption, tuned so
+ * towns land near that figure (see docs/calibration.md).
+ */
+export function iraqOnline(age: number, sex: 'F' | 'M'): number {
+  const byAge = age < 6 ? 0.4 : age < 13 ? 0.85 : age < 18 ? 0.95 : age < 40 ? 0.96 : age < 60 ? 0.88 : 0.55;
+  return age >= 18 && sex === 'F' ? byAge * 0.95 : byAge;
+}
+
+/**
+ * What differs between Iraqi towns. The Iraq profile below is the base; other
+ * Iraqi places (such as Erbil) change only these and keep the rest.
+ */
+export interface IraqiTownOptions {
+  /** Children per mother, as [count, weight] pairs. */
+  kids: [number, number][];
+  /** Share of households headed by a woman. */
+  femaleHeaded: number;
+  /** Chance that a family home also houses a grandparent. */
+  grandparent: number;
+  /** Residual chances (after facility staff) of being in the labour force, and of being unemployed when in it. */
+  labour: { inForce: { M: number; F: number }; unemployed: { M: number; F: number }; publicShare: number };
+}
+
+export const IRAQ_OPTIONS: IraqiTownOptions = {
+  kids: IRAQ_KIDS,
+  // 11.33% of households are headed by women (census 2024).
+  femaleHeaded: 0.11,
+  grandparent: 0.3,
+  // LFS 2021: labour force participation 68% of men and 10.6% of women;
+  // unemployment 14.7% (men), 28.2% (women). Residual rates, tuned so the whole
+  // town (staff included) lands near those. Public share is an assumption.
+  labour: { inForce: { M: 0.65, F: 0.02 }, unemployed: { M: 0.55, F: 0.282 }, publicShare: 0.6 },
+};
+
+/** Build the household and jobs parts of an Iraqi town from its options. */
+export function iraqiTown(o: IraqiTownOptions): Pick<TownProfile, 'household' | 'assignJobs'> {
+  return { household: (rng) => iraqHousehold(rng, o), assignJobs: (residents, ctx) => iraqJobs(residents, ctx, o) };
+}
+
 export const iraqProfile: TownProfile = {
   id: 'iraq',
   name: 'Iraqi neighbourhood',
   description: 'Calibrated to Iraq: 2024 census, MoH/WHO STEPS 2015, CSO/ILO LFS 2021, WHO workforce data.',
   restDays: REST_DAYS,
+  ...iraqiTown(IRAQ_OPTIONS),
   // Iraq's population is young (65+ is 3.7%). "Elderly" here means 60+, which is
   // also the usual retirement age (assumption, see docs/calibration.md).
   elderlyAge: 60,
@@ -74,39 +118,6 @@ export const iraqProfile: TownProfile = {
       'Al-Maliki', 'Al-Ameri', 'Al-Kubaisi', 'Al-Hilli', 'Al-Basri', 'Al-Musawi', 'Al-Rikabi', 'Al-Sudani',
       'Salih', 'Karim', 'Rashid', 'Aziz', 'Hamad', 'Mahmood',
     ],
-  },
-
-  household(rng) {
-    const roll = rng.next();
-    // 11.33% of households are headed by women (census 2024).
-    if (roll < 0.11) {
-      const mother = rng.int(30, 62);
-      return [{ age: mother, sex: 'F' }, ...childrenFor(mother, rng)];
-    }
-    // Older couple whose children have left, sometimes with one unmarried adult child.
-    if (roll < 0.15) {
-      const husband = rng.int(56, 80);
-      const out: Member[] = [{ age: husband, sex: 'M' }, { age: husband - rng.int(2, 8), sex: 'F' }];
-      if (rng.chance(0.5)) out.push({ age: rng.int(18, 30), sex: rng.chance(0.5) ? 'M' : 'F' });
-      return out;
-    }
-    // Newly married couple, no children yet.
-    if (roll < 0.18) {
-      const husband = rng.int(22, 32);
-      return [{ age: husband, sex: 'M' }, { age: Math.max(18, husband - rng.int(1, 7)), sex: 'F' }];
-    }
-    // Married couple with children; about three in ten also house a grandparent.
-    // Young population: most parents are in their 20s and 30s.
-    const husband = rng.chance(0.75) ? rng.int(24, 44) : rng.int(45, 62);
-    const wife = Math.max(18, husband - rng.int(2, 8));
-    const out: Member[] = [{ age: husband, sex: 'M' }, { age: wife, sex: 'F' }, ...childrenFor(wife, rng)];
-    // Extended family: an unmarried brother or sister of a parent in some homes.
-    if (rng.chance(0.2)) out.push({ age: rng.int(18, 35), sex: rng.chance(0.5) ? 'M' : 'F' });
-    if (husband < 50 && rng.chance(0.3)) {
-      out.push({ age: Math.min(92, husband + rng.int(26, 36)), sex: rng.chance(0.65) ? 'F' : 'M' });
-      if (rng.chance(0.3)) out.push({ age: Math.min(92, husband + rng.int(28, 38)), sex: out[out.length - 1].sex === 'F' ? 'M' : 'F' });
-    }
-    return out;
   },
 
   chronic(age, sex, rng) {
@@ -154,120 +165,6 @@ export const iraqProfile: TownProfile = {
     parkSouth: { name: 'Al-Furat Park' },
   },
 
-  assignJobs(residents, ctx) {
-    const { rng, slot } = ctx;
-    const s = shift;
-    const { rota } = week;
-    const hospital = slot('hospital');
-    const phc = slot('clinicEast');
-    const privateClinic = slot('clinicWest');
-    const school = slot('school');
-    const male = (r: Resident) => r.sex === 'M';
-    const female = (r: Resident) => r.sex === 'F';
-    const doctorAge = (r: Resident) => r.age >= 27;
-    // Working age: 18 up to retirement at 60.
-    const pool = rng.shuffle(residents.filter((r) => r.age >= 18 && r.age < 60));
-    // Women make up a minority of the labour force, so women are picked first
-    // only for the jobs where they are common in Iraq (nursing, teaching).
-    const pref = (want: (r: Resident) => boolean, also: (r: Resident) => boolean = () => true) => (r: Resident) => want(r) && also(r);
-
-    const jobs: Job[] = [
-      // Hospital: a morning specialist on government hours, plus 12-hour day and night rotas.
-      ['doctor', hospital, s(hm(8), hm(15), SUN_THU), pref(doctorAge, male)],
-      ['doctor', hospital, s(hm(8), hm(20), rota(4, 0)), pref(doctorAge, male)],
-      ['doctor', hospital, s(hm(20), hm(8), rota(4, 3)), pref(doctorAge, male)],
-      ['nurse', hospital, s(hm(8), hm(20), rota(4, 1)), female],
-      ['nurse', hospital, s(hm(8), hm(20), rota(4, 5)), male],
-      ['nurse', hospital, s(hm(20), hm(8), rota(4, 2)), male],
-      // Public PHC centre: one doctor and one nurse on government hours.
-      ['doctor', phc, s(hm(8), hm(15), SUN_THU), pref(doctorAge)],
-      ['nurse', phc, s(hm(8), hm(15), SUN_THU), female],
-      // Police: three 8-hour shifts.
-      ['police', slot('police'), s(hm(6), hm(14), rota(6, 0)), male],
-      ['police', slot('police'), s(hm(14), hm(22), rota(6, 2)), male],
-      ['police', slot('police'), s(hm(22), hm(6), rota(6, 4)), male],
-      // Double-shift school: morning and afternoon teachers.
-      ['teacher', school, s(hm(7, 45), hm(12, 45), SUN_THU), female],
-      ['teacher', school, s(hm(7, 45), hm(12, 45), SUN_THU), male],
-      ['teacher', school, s(hm(12, 15), hm(17, 15), SUN_THU), male],
-      ['teacher', school, s(hm(12, 15), hm(17, 15), SUN_THU), male],
-      // Market, tea house, restaurant and sports club: private, six or seven days.
-      ['shop', slot('supermarket'), s(hm(9), hm(16), rota(6, 1)), male],
-      ['shop', slot('supermarket'), s(hm(16), hm(23), rota(6, 4)), male],
-      ['barista', slot('cafeCorner'), s(hm(15), hm(23, 30), rota(6, 0)), male],
-      ['barista', slot('cafeWest'), s(hm(11), hm(19), rota(6, 3)), male],
-      ['trainer', slot('gym'), s(hm(15), hm(23), SAT_THU), male],
-    ];
-    for (const [occ, workId, sh, fits] of jobs) {
-      // Fall back to anyone of working age if nobody matches the preference.
-      hire(pool, occ, workId, sh, fits) ?? hire(pool, occ, workId, sh, occ === 'doctor' ? doctorAge : undefined);
-    }
-
-    // Dual practice: the PHC doctor and the hospital's morning specialist see
-    // private patients in the evening clinic.
-    const morningDoctors = residents.filter((r) => r.occupation === 'doctor' && r.shift && r.shift.end === hm(15));
-    for (const d of morningDoctors) d.secondJob = { workId: privateClinic, shift: s(hm(16), hm(21), SAT_THU) };
-
-    // Everyone else of working age. LFS 2021: labour force participation 68% of
-    // men and 10.6% of women; unemployment 14.7% (men), 28.2% (women).
-    const publicOffices = [slot('officesNorth'), slot('officesCentral')];
-    for (const r of pool) {
-      if (r.occupation !== 'none') continue;
-      // Residual rates, tuned so the whole town (staff included) lands near the LFS figures.
-      const inLabourForce = rng.chance(r.sex === 'M' ? 0.65 : 0.02);
-      if (!inLabourForce) {
-        // Outside the labour force: women mostly run the home; young men are mostly
-        // still studying; older men are not working or seeking work.
-        r.occupation = r.sex === 'F' ? 'homemaker' : r.age < 25 ? 'student' : 'none';
-        // Young men not working are mostly still studying. The town has no
-        // university, so they have no fixed place to be during the day.
-        continue;
-      }
-      // Facility jobs are always filled, so the town's unemployment has to sit in
-      // the remaining labour force: 55% here gives about 14-15% of all working-age
-      // men in the labour force (LFS 2021: 14.7%).
-      if (rng.chance(r.sex === 'M' ? 0.55 : 0.282)) {
-        r.occupation = 'unemployed';
-        continue;
-      }
-      r.occupation = 'office';
-      // Public sector share of jobs: assumption (about 60% of the remaining office jobs).
-      if (rng.chance(0.6)) {
-        r.workId = rng.pick(publicOffices);
-        r.shift = s(hm(8), hm(15), SUN_THU);
-      } else {
-        r.workId = slot('officesEast');
-        const start = hm(8, 30) + rng.int(0, 2) * 30;
-        r.shift = s(start, start + 480, SAT_THU);
-      }
-    }
-
-    // Retirement at 60.
-    for (const r of residents) {
-      if (r.age >= 60) {
-        r.occupation = 'retired';
-        r.workId = null;
-        r.shift = null;
-      }
-    }
-
-    // School from age 6 to 17, Sunday to Thursday. About 40% of pupils are on
-    // the afternoon shift of a shared building (Jummar 2025: 26,000 schools in
-    // 16,600 buildings). Shift times are an assumption.
-    for (const r of residents) {
-      if (r.age < 18 && r.occupation === 'student') {
-        if (r.age < 6) {
-          r.occupation = 'none';
-          r.workId = null;
-          r.shift = null;
-          continue;
-        }
-        r.workId = school;
-        r.shift = rng.chance(0.4) ? s(hm(12, 30), hm(17), SUN_THU) : s(hm(8), hm(12, 30), SUN_THU);
-      }
-    }
-  },
-
   routine: {
     // Main meal after the government day ends at 15:00; late dinner. Assumption
     // based on common practice, not a survey.
@@ -307,6 +204,7 @@ export const iraqProfile: TownProfile = {
     monthlyIncome: (occupation) =>
       ({ doctor: 2_000_000, nurse: 800_000, police: 900_000, teacher: 750_000, office: 750_000, shop: 500_000, barista: 400_000, trainer: 500_000, retired: 500_000, homemaker: 0, unemployed: 0, student: 0, none: 0 })[occupation],
   },
+  online: iraqOnline,
   languages: (age, techSavvy) => {
     const english = age < 18 ? 0.25 : age < 40 ? 0.35 * (0.5 + techSavvy) : age < 60 ? 0.2 * (0.5 + techSavvy) : 0.05;
     return [
@@ -316,3 +214,149 @@ export const iraqProfile: TownProfile = {
     ];
   },
 };
+
+function iraqHousehold(rng: Rng, o: IraqiTownOptions): Member[] {
+  const roll = rng.next();
+  if (roll < o.femaleHeaded) {
+    const mother = rng.int(30, 62);
+    return [{ age: mother, sex: 'F' }, ...childrenFor(mother, rng, o.kids)];
+  }
+  // Older couple whose children have left, sometimes with one unmarried adult child.
+  if (roll < o.femaleHeaded + 0.04) {
+    const husband = rng.int(56, 80);
+    const out: Member[] = [{ age: husband, sex: 'M' }, { age: husband - rng.int(2, 8), sex: 'F' }];
+    if (rng.chance(0.5)) out.push({ age: rng.int(18, 30), sex: rng.chance(0.5) ? 'M' : 'F' });
+    return out;
+  }
+  // Newly married couple, no children yet.
+  if (roll < o.femaleHeaded + 0.07) {
+    const husband = rng.int(22, 32);
+    return [{ age: husband, sex: 'M' }, { age: Math.max(18, husband - rng.int(1, 7)), sex: 'F' }];
+  }
+  // Married couple with children; about three in ten also house a grandparent.
+  // Young population: most parents are in their 20s and 30s.
+  const husband = rng.chance(0.75) ? rng.int(24, 44) : rng.int(45, 62);
+  const wife = Math.max(18, husband - rng.int(2, 8));
+  const out: Member[] = [{ age: husband, sex: 'M' }, { age: wife, sex: 'F' }, ...childrenFor(wife, rng, o.kids)];
+  // Extended family: an unmarried brother or sister of a parent in some homes.
+  if (rng.chance(0.2)) out.push({ age: rng.int(18, 35), sex: rng.chance(0.5) ? 'M' : 'F' });
+  if (husband < 50 && rng.chance(o.grandparent)) {
+    out.push({ age: Math.min(92, husband + rng.int(26, 36)), sex: rng.chance(0.65) ? 'F' : 'M' });
+    if (rng.chance(0.3)) out.push({ age: Math.min(92, husband + rng.int(28, 38)), sex: out[out.length - 1].sex === 'F' ? 'M' : 'F' });
+  }
+  return out;
+}
+
+function iraqJobs(residents: Resident[], ctx: JobContext, o: IraqiTownOptions): void {
+  const { rng, slot } = ctx;
+  const s = shift;
+  const { rota } = week;
+  const hospital = slot('hospital');
+  const phc = slot('clinicEast');
+  const privateClinic = slot('clinicWest');
+  const school = slot('school');
+  const male = (r: Resident) => r.sex === 'M';
+  const female = (r: Resident) => r.sex === 'F';
+  const doctorAge = (r: Resident) => r.age >= 27;
+  // Working age: 18 up to retirement at 60.
+  const pool = rng.shuffle(residents.filter((r) => r.age >= 18 && r.age < 60));
+  // Women make up a minority of the labour force, so women are picked first
+  // only for the jobs where they are common in Iraq (nursing, teaching).
+  const pref = (want: (r: Resident) => boolean, also: (r: Resident) => boolean = () => true) => (r: Resident) => want(r) && also(r);
+
+  const jobs: Job[] = [
+    // Hospital: a morning specialist on government hours, plus 12-hour day and night rotas.
+    ['doctor', hospital, s(hm(8), hm(15), SUN_THU), pref(doctorAge, male)],
+    ['doctor', hospital, s(hm(8), hm(20), rota(4, 0)), pref(doctorAge, male)],
+    ['doctor', hospital, s(hm(20), hm(8), rota(4, 3)), pref(doctorAge, male)],
+    ['nurse', hospital, s(hm(8), hm(20), rota(4, 1)), female],
+    ['nurse', hospital, s(hm(8), hm(20), rota(4, 5)), male],
+    ['nurse', hospital, s(hm(20), hm(8), rota(4, 2)), male],
+    // Public PHC centre: one doctor and one nurse on government hours.
+    ['doctor', phc, s(hm(8), hm(15), SUN_THU), pref(doctorAge)],
+    ['nurse', phc, s(hm(8), hm(15), SUN_THU), female],
+    // Police: three 8-hour shifts.
+    ['police', slot('police'), s(hm(6), hm(14), rota(6, 0)), male],
+    ['police', slot('police'), s(hm(14), hm(22), rota(6, 2)), male],
+    ['police', slot('police'), s(hm(22), hm(6), rota(6, 4)), male],
+    // Double-shift school: morning and afternoon teachers.
+    ['teacher', school, s(hm(7, 45), hm(12, 45), SUN_THU), female],
+    ['teacher', school, s(hm(7, 45), hm(12, 45), SUN_THU), male],
+    ['teacher', school, s(hm(12, 15), hm(17, 15), SUN_THU), male],
+    ['teacher', school, s(hm(12, 15), hm(17, 15), SUN_THU), male],
+    // Market, tea house, restaurant and sports club: private, six or seven days.
+    ['shop', slot('supermarket'), s(hm(9), hm(16), rota(6, 1)), male],
+    ['shop', slot('supermarket'), s(hm(16), hm(23), rota(6, 4)), male],
+    ['barista', slot('cafeCorner'), s(hm(15), hm(23, 30), rota(6, 0)), male],
+    ['barista', slot('cafeWest'), s(hm(11), hm(19), rota(6, 3)), male],
+    ['trainer', slot('gym'), s(hm(15), hm(23), SAT_THU), male],
+  ];
+  for (const [occ, workId, sh, fits] of jobs) {
+    // Fall back to anyone of working age if nobody matches the preference.
+    hire(pool, occ, workId, sh, fits) ?? hire(pool, occ, workId, sh, occ === 'doctor' ? doctorAge : undefined);
+  }
+
+  // Dual practice: the PHC doctor and the hospital's morning specialist see
+  // private patients in the evening clinic.
+  const morningDoctors = residents.filter((r) => r.occupation === 'doctor' && r.shift && r.shift.end === hm(15));
+  for (const d of morningDoctors) d.secondJob = { workId: privateClinic, shift: s(hm(16), hm(21), SAT_THU) };
+
+  // Everyone else of working age. LFS 2021: labour force participation 68% of
+  // men and 10.6% of women; unemployment 14.7% (men), 28.2% (women).
+  const publicOffices = [slot('officesNorth'), slot('officesCentral')];
+  for (const r of pool) {
+    if (r.occupation !== 'none') continue;
+    // Residual rates, tuned so the whole town (staff included) lands near the LFS figures.
+    const inLabourForce = rng.chance(o.labour.inForce[r.sex]);
+    if (!inLabourForce) {
+      // Outside the labour force: women mostly run the home; young men are mostly
+      // still studying; older men are not working or seeking work.
+      r.occupation = r.sex === 'F' ? 'homemaker' : r.age < 25 ? 'student' : 'none';
+      // Young men not working are mostly still studying. The town has no
+      // university, so they have no fixed place to be during the day.
+      continue;
+    }
+    // Facility jobs are always filled, so the town's unemployment has to sit in
+    // the remaining labour force: 55% here gives about 14-15% of all working-age
+    // men in the labour force (LFS 2021: 14.7%).
+    if (rng.chance(o.labour.unemployed[r.sex])) {
+      r.occupation = 'unemployed';
+      continue;
+    }
+    r.occupation = 'office';
+    // Public sector share of jobs: assumption (about 60% of the remaining office jobs).
+    if (rng.chance(o.labour.publicShare)) {
+      r.workId = rng.pick(publicOffices);
+      r.shift = s(hm(8), hm(15), SUN_THU);
+    } else {
+      r.workId = slot('officesEast');
+      const start = hm(8, 30) + rng.int(0, 2) * 30;
+      r.shift = s(start, start + 480, SAT_THU);
+    }
+  }
+
+  // Retirement at 60.
+  for (const r of residents) {
+    if (r.age >= 60) {
+      r.occupation = 'retired';
+      r.workId = null;
+      r.shift = null;
+    }
+  }
+
+  // School from age 6 to 17, Sunday to Thursday. About 40% of pupils are on
+  // the afternoon shift of a shared building (Jummar 2025: 26,000 schools in
+  // 16,600 buildings). Shift times are an assumption.
+  for (const r of residents) {
+    if (r.age < 18 && r.occupation === 'student') {
+      if (r.age < 6) {
+        r.occupation = 'none';
+        r.workId = null;
+        r.shift = null;
+        continue;
+      }
+      r.workId = school;
+      r.shift = rng.chance(0.4) ? s(hm(12, 30), hm(17), SUN_THU) : s(hm(8), hm(12, 30), SUN_THU);
+    }
+  }
+}

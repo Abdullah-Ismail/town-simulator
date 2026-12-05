@@ -187,6 +187,8 @@ export function buildRunReport(args: {
   } else {
     findings.push('The app received no API calls. Check that residents adopt the app and that its journeys can start.');
   }
+  const offline = args.eligible.filter((r) => !r.traits.online).length;
+  if (offline) findings.push(`${offline} of ${args.eligible.length} residents do not use the internet (town profile data), so they could not use the app. Think about how they are reached: a family member, a desk, SMS or a phone line.`);
   const slow = api.byRoute.filter((x) => x.calls >= 5 && x.p95 > 1000).slice(0, 3);
   if (slow.length) findings.push(`Slow: ${slow.map((x) => `${x.route} (95% under ${(x.p95 / 1000).toFixed(1)} s)`).join('; ')}.`);
   const stress = args.stress ? stressReport(args.stress, args.calls, args.adapter.timeline ?? []) : undefined;

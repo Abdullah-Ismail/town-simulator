@@ -91,6 +91,12 @@ export class World {
     this.profile = typeof cfg.profile === 'string' || cfg.profile === undefined ? profileById(cfg.profile) : cfg.profile;
     this.map = new TownMap(this.profile);
     this.residents = generatePopulation(this.map, this.rng, cfg.population ?? 100, this.profile);
+    // Internet use comes from its own random stream, so adding it to a profile
+    // leaves the rest of the town (people, jobs, illness) exactly as before.
+    if (this.profile.online) {
+      const net = new Rng((this.seed ^ 0x0e11ce) >>> 0);
+      for (const r of this.residents) r.traits.online = net.chance(this.profile.online(r.age, r.sex));
+    }
     this.brain = cfg.brain ?? this.fallbackBrain;
     this.clock = new Clock(
       cfg.startMinute ?? 6 * 60,
@@ -122,7 +128,7 @@ export class World {
 
   installPlugin(plugin: AppPlugin): void {
     this.plugins.register(plugin);
-    for (const r of this.residents) if (plugin.adoption(r, this.rng)) r.apps.push(plugin.id);
+    for (const r of this.residents) if (r.traits.online && plugin.adoption(r, this.rng)) r.apps.push(plugin.id);
   }
 
   /** Advance the simulation by (possibly fractional) sim minutes. */
