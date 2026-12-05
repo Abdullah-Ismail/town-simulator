@@ -12,6 +12,7 @@
  * with a token instead set `auth: 'bearer'`; the token is then sent as
  * `Authorization: Bearer <token>`.
  */
+import type { Rng } from '../sim/rng';
 
 export interface CallRecord {
   /** Route pattern, e.g. "POST /api/appointments" (ids replaced by :id). */
@@ -20,6 +21,8 @@ export interface CallRecord {
   ms: number;
   ok: boolean;
   error?: string;
+  /** Sim minute of the call, when the client has a clock (the runner sets one). */
+  at?: number;
 }
 
 export interface ApiResult<T> {
@@ -27,6 +30,24 @@ export interface ApiResult<T> {
   status: number;
   data?: T;
   error?: string;
+  /** How long the user waited, in ms, including simulated network delay. */
+  ms?: number;
+}
+
+/**
+ * Simulated network trouble (a stress scenario), applied to every request:
+ * extra delay, and requests lost on the way out (the app never sees them) or
+ * on the way back (the app did the work, but the user never hears).
+ * The delay is added to recorded times, not slept, so runs stay fast.
+ */
+export interface NetworkConditions {
+  label: string;
+  /** Extra delay for one request, in ms. */
+  extraMs(rng: Rng): number;
+  /** Share of requests lost before reaching the app. */
+  dropBefore: number;
+  /** Share of answers lost after the app handled the request. */
+  dropAfter: number;
 }
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -72,6 +93,12 @@ export function envelopeUnwrap(json: unknown, res: Response): { ok: boolean; dat
 export class ApiClient {
   readonly calls: CallRecord[] = [];
   readonly baseUrl: string;
+  /** Sim clock for call records (set by the runner). */
+  clock?: () => number;
+  /** Simulated network trouble (set by a stress scenario). */
+  network?: NetworkConditions;
+  /** Seeded randomness for the network; set together with `network`. */
+  networkRng?: Rng;
   readonly options: Required<Omit<ApiClientOptions, 'fetch'>> & { fetch: FetchLike };
 
   constructor(options: ApiClientOptions) {
@@ -104,6 +131,17 @@ export class ApiClient {
     else if (auth) Object.assign(headers, auth);
     const t0 = performance.now();
     let status = 0;
+    const at = this.clock?.();
+    const net = this.network;
+    const rng = this.networkRng;
+    const extra = net && rng ? net.extraMs(rng) : 0;
+    const lostBefore = !!(net && rng && rng.chance(net.dropBefore));
+    const lostAfter = !!(net && rng && !lostBefore && rng.chance(net.dropAfter));
+    if (lostBefore) {
+      const error = 'no connection (request lost on a bad network)';
+      this.calls.push({ route: `${method} ${route}`, status: 0, ms: extra, ok: false, error, at });
+      return { ok: false, status: 0, error, ms: extra };
+    }
     try {
       const res = await this.options.fetch(this.baseUrl + path, {
         method,
@@ -120,12 +158,19 @@ export class ApiClient {
         json = undefined;
       }
       const u = this.options.unwrap(json, res);
-      this.calls.push({ route: `${method} ${route}`, status, ms: performance.now() - t0, ok: u.ok, error: u.error });
-      return { ok: u.ok, status, data: u.data as T, error: u.error, setCookie };
+      const ms = performance.now() - t0 + extra;
+      if (lostAfter) {
+        const error = 'no answer (connection dropped after the app got the request)';
+        this.calls.push({ route: `${method} ${route}`, status: 0, ms, ok: false, error, at });
+        return { ok: false, status: 0, error, ms };
+      }
+      this.calls.push({ route: `${method} ${route}`, status, ms, ok: u.ok, error: u.error, at });
+      return { ok: u.ok, status, data: u.data as T, error: u.error, setCookie, ms };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      this.calls.push({ route: `${method} ${route}`, status, ms: performance.now() - t0, ok: false, error });
-      return { ok: false, status, error };
+      const ms = performance.now() - t0 + extra;
+      this.calls.push({ route: `${method} ${route}`, status, ms, ok: false, error, at });
+      return { ok: false, status, error, ms };
     }
   }
 }

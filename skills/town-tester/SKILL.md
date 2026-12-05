@@ -104,7 +104,7 @@ npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 1      # sm
 npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 7 --seed 42
 ```
 
-Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; default tomorrow, so pass it to repeat a run exactly), `--strict-order` (send requests one at a time in a fixed order: slower, fully repeatable), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `results/`).
+Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; default tomorrow, so pass it to repeat a run exactly), `--strict-order` (send requests one at a time in a fixed order: slower, fully repeatable), `--scenario rush|holiday|exam-week|load-10x|bad-internet` (stress test, comma-separate several; `--stress-day N`), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `results/`).
 
 After the smoke test, fix the **adapter**, not the app, if you see:
 - "The test code itself threw errors": a bug in your journeys.

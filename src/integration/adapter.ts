@@ -1,6 +1,7 @@
 import type { AppPlugin } from '../sim/plugins/plugin';
 import type { World } from '../sim/world';
 import type { ApiClient } from './http';
+import type { ActiveStress, Scenario } from './scenarios';
 
 /**
  * An adapter connects one real app under test to the town.
@@ -31,6 +32,8 @@ export interface AdapterContext {
    * the same sequence (see TaskQueue concurrency).
    */
   strictOrder: boolean;
+  /** Active stress scenarios (--scenario), if any. Journey tests use `stress.load()` to change how often residents act. */
+  stress?: ActiveStress;
   log: (line: string) => void;
 }
 
@@ -55,6 +58,8 @@ export interface AdapterReport {
   findings: string[];
   /** What users tried to do and how often it worked; the run score is built from these. */
   tasks?: TaskResult[];
+  /** Each try's outcome and sim minute, for comparing a stress window with the rest of the run. */
+  timeline?: { at: number; ok: boolean }[];
   /** Extra HTML sections (already escaped). */
   sections: { title: string; html: string }[];
   /** Raw data saved in the JSON output. */
@@ -73,6 +78,8 @@ export interface AppAdapter {
   defaultProfile?: string;
   /** Show the "app users vs. non-users" health comparison (default true). Turn off for apps that are not about health. */
   healthOutcomes?: boolean;
+  /** Extra stress scenarios this app's test defines, usable with --scenario (see scenarios.ts). */
+  scenarios?: Scenario[];
   /** Longest run the adapter supports, in sim days. */
   maxDays?: number;
   connect(ctx: AdapterContext): Promise<void>;
