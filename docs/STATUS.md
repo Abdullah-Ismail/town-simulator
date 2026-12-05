@@ -31,6 +31,7 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 - **Replay**: bridge runs save a replay file; the browser town plays it back with a scrubber and jump-to-problem buttons.
 - **Town profiles**: `generic` (default everywhere) plus optional examples `iraq`, `erbil` and `turkey`; `npm run new-profile` and `--profile ./file.ts` for your own place, each with internet use; offline residents never use an app ([profiles.md](profiles.md)).
 - **Day, night and weather**: sunrise and sunset glow, night with lit windows, clouds, rain and dust storms from the profile's climate; looks only.
+- **Ready for anyone**: `town-tester` command (`init`, `run`, `detect`, `compare`, `new-profile`, `mcp`) that finds an app's API by itself (OpenAPI, source scan, a gentle probe of the running app) and writes a working test; an MCP server for any AI assistant; [AGENTS.md](../AGENTS.md); a public README. Tried on three real open-source apps (RealWorld Express, FastAPI full-stack template, Flask microblog-api): each scored 100/100 with no hand edits. Packaged as `town-tester` on npm but **not published yet** (needs the owner's go-ahead and a licence choice).
 
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
@@ -49,4 +50,4 @@ Run reports are written to `results/` locally (not committed); rerun the bridge 
 - Add scenarios that exercise the newer app features: hospital registration desk, pharmacy dispensing, family accounts, privacy settings and break-glass access, FHIR imports from a hospital system.
 - Use the reports as evidence in the MoH presentation/pitch report.
 - Further profiles (other Iraqi governorates, rural town).
-- Town tester: the repo is private, so only the owner can use the skill's `git clone` step; make it public (or give access) to share the skill. Possible additions: AI-driven residents as an option, browser (UI) journeys for apps without an API.
+- Town tester: pick a licence, make the repo public and publish `town-tester` to npm (owner's decision); until then only the owner can run `npx github:Abdullah-Ismail/town-simulator`. A short demo GIF for the README. Possible additions: AI-driven residents as an option, browser (UI) journeys for apps without an API.

@@ -140,7 +140,7 @@ export interface AppTestSpec {
   eligible?: (r: Readonly<Resident>) => boolean;
   /** Who adopts it, from the eligible (default: more likely the more tech-savvy, about 60%). */
   adoption?: (r: Readonly<Resident>, rng: Rng) => boolean;
-  /** Login name for a resident (default first.last.<id>@town.test). */
+  /** Login name for a resident (default first.last.<id>@example.com; example.com passes strict email checks). */
   email?: (r: Readonly<Resident>) => string;
   /** Password for a resident (default "Town-<id>-pass1!"). */
   password?: (r: Readonly<Resident>) => string;
@@ -230,7 +230,7 @@ const AWAKE_BLOCKERS: Activity[] = ['sleeping', 'hospitalized'];
 
 export function defaultEmail(r: Readonly<Resident>): string {
   const clean = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '') || 'x';
-  return `${clean(r.firstName)}.${clean(r.lastName)}.${r.id}@town.test`;
+  return `${clean(r.firstName)}.${clean(r.lastName)}.${r.id}@example.com`;
 }
 
 /** Turn journeys into an adapter the runner can drive. */

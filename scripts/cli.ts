@@ -1,0 +1,115 @@
+/**
+ * town-tester: test any web app with a town of simulated people.
+ *
+ *   npx town-tester init [--url http://localhost:3000] [--app .]     find the API, write town-test/adapter.ts
+ *   npx town-tester run [file] [--days 3] [--url ...] [--profile ...]  run it and write a report
+ *   npx town-tester detect [--url ...] [--app .]                    only show what was found
+ *   npx town-tester compare before.json after.json                  what got better or worse
+ *   npx town-tester new-profile --name "Lagos, Nigeria"             a town for your own country or city
+ *   npx town-tester mcp                                              MCP server for AI tools (stdio)
+ */
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { detect, init, ROOT, run } from '../src/cli/tester';
+
+const [cmd, ...rest] = process.argv.slice(2);
+const args: Record<string, string> = {};
+const positional: string[] = [];
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i];
+  if (!a.startsWith('--')) {
+    positional.push(a);
+    continue;
+  }
+  const next = rest[i + 1];
+  if (next === undefined || next.startsWith('--')) args[a.slice(2)] = 'true';
+  else {
+    args[a.slice(2)] = next;
+    i++;
+  }
+}
+
+const HELP = `town-tester: test any web app with a town of simulated people.
+
+  town-tester init     [--url http://localhost:3000] [--app .] [--name "My app"] [--force] [--no-probe]
+                       Finds your app's API (OpenAPI document or the code) and writes a
+                       first test to town-test/adapter.ts. Start your app first: when the
+                       API has no document, it tries common request bodies on the running
+                       app (one test account, a few test items), so use a dev copy.
+  town-tester run      [town-test/adapter.ts] [--days 3] [--url ...] [--profile generic]
+                       [--scenario rush|holiday|exam-week|load-10x|bad-internet] [--seed 42]
+                       Runs the town against your app and writes an HTML report with a score.
+  town-tester detect   [--url ...] [--app .]       Shows what init would find, writes nothing.
+  town-tester compare  before.json after.json      What got better or worse between two runs.
+  town-tester new-profile --name "Lagos, Nigeria"  Make the town like your own country or city.
+  town-tester mcp                                   Start the MCP server (for Claude, ChatGPT,
+                                                    Gemini, Cursor and other AI tools).
+
+Docs: https://github.com/Abdullah-Ismail/town-simulator`;
+
+/** Run one of the other scripts in this process, with its own arguments. */
+const script = async (name: string, argv: string[]) => {
+  const file = resolve(ROOT, 'scripts', name);
+  process.argv = [process.argv[0], file, ...argv];
+  await import(pathToFileURL(file).href);
+};
+
+async function main() {
+  switch (cmd) {
+    case 'detect': {
+      const d = await detect({ url: args.url, app: args.app ?? '.' });
+      console.log(d.summary.join('\n'));
+      if (args.json) console.log(JSON.stringify(d, null, 2));
+      return;
+    }
+    case 'init': {
+      const r = await init({ url: args.url, app: args.app, name: args.name, out: args.out, force: args.force === 'true', probe: args['no-probe'] !== 'true' });
+      console.log(r.summary.join('\n'));
+      if (!r.written) {
+        console.log(`\n${r.file} already exists, so it was left alone. Pass --force to write a fresh one.`);
+        return;
+      }
+      console.log(`\nWrote ${r.file}`);
+      console.log(`Next: start your app, then run:\n  ${r.runCommand}`);
+      return;
+    }
+    case 'run': {
+      const r = await run({
+        file: positional[0] ?? args.file,
+        url: args.url,
+        days: args.days ? Number(args.days) : undefined,
+        seed: args.seed ? Number(args.seed) : undefined,
+        profile: args.profile,
+        scenario: args.scenario,
+        out: args.out,
+        start: args.start,
+        strictOrder: args['strict-order'] === 'true',
+      });
+      console.log('\n' + r.summary.join('\n'));
+      return;
+    }
+    case 'compare':
+      return script('compare.ts', rest);
+    case 'new-profile':
+      return script('new-profile.ts', rest);
+    case 'mcp': {
+      const { startMcp } = await import('../src/cli/mcp');
+      await startMcp();
+      return;
+    }
+    case undefined:
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(HELP);
+      return;
+    default:
+      console.error(`Unknown command "${cmd}".\n\n${HELP}`);
+      process.exit(1);
+  }
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

@@ -39,6 +39,8 @@ The bridge needs the e-health app running at http://localhost:3000 with `SIM_MOD
 - `src/adapters/ehealth/` the e-health adapter (roster pairing, plugin behaviour, report).
 - `src/render/`, `src/ui/` Phaser scenes (`IsoScene` 2.5D default, `TownScene` flat via `?view=flat`) and side panel.
 - `src/integration/journeys.ts` `defineAppTest`: the quick way to test any web app with journeys; `templates/adapter.ts.txt` + `scripts/new-test.ts` scaffold one; `examples/sample-shop/` is a worked example.
+- `src/integration/discover.ts` (find an app's API: OpenAPI, source scan, prefix probe), `probe.ts` (learn working sign-up/login/create bodies from the running app), `generate.ts` (write a starter adapter).
+- `src/cli/` the public `town-tester` command (`tester.ts`: init/run/detect with plain-English errors; `mcp.ts`: MCP server) behind `scripts/cli.ts` and `bin/town-tester.mjs`. The npm package is `town-tester` (not published yet; ask the owner before publishing). [AGENTS.md](AGENTS.md) is the guide for any AI assistant.
 - `skills/town-tester/SKILL.md` the Claude skill that uses all of the above to test someone else's app.
 - How to add an adapter: [docs/adapters.md](docs/adapters.md).
 
