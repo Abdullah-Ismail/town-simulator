@@ -16,6 +16,8 @@ export type SimEvent =
   | { type: 'hospital.admitted'; residentId: number; disease: DiseaseId; severity: number }
   | { type: 'hospital.discharged'; residentId: number }
   | { type: 'app.used'; residentId: number; appId: string; detail: string }
+  /** A resident tried something in an app and it did not work (journey tests emit these). */
+  | { type: 'app.failed'; residentId: number; appId: string; detail: string }
   | { type: 'custom'; source: string; message: string; data?: unknown };
 
 export type TimedEvent = SimEvent & { time: number };

@@ -1,4 +1,5 @@
 import type { World } from './sim/world';
+import { HeatField } from './ui/heat';
 
 export type Selection = { kind: 'resident'; id: number } | { kind: 'building'; id: number } | null;
 
@@ -9,10 +10,15 @@ export class SimController {
   follow = false;
   /** Speech bubbles over residents with something notable to say (the selected one always has one). */
   bubbles = true;
+  /** Colour the map by where people have been over about the last day. */
+  showHeat = false;
+  readonly heat: HeatField;
   private tickListeners = new Set<() => void>();
   private selectListeners = new Set<() => void>();
 
-  constructor(readonly world: World) {}
+  constructor(readonly world: World) {
+    this.heat = new HeatField(world);
+  }
 
   select(s: Selection): void {
     this.selected = s;

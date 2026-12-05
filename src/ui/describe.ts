@@ -43,7 +43,7 @@ export type EventCategory = 'health' | 'care' | 'app' | 'system';
 export function categoryOf(e: TimedEvent): EventCategory {
   if (e.type.startsWith('illness')) return 'health';
   if (e.type.startsWith('clinic') || e.type.startsWith('hospital') || e.type === 'care.decision') return 'care';
-  if (e.type === 'app.used') return 'app';
+  if (e.type === 'app.used' || e.type === 'app.failed') return 'app';
   return 'system';
 }
 
@@ -71,6 +71,8 @@ export function describeEvent(e: TimedEvent, w: World): string {
       return `${who} was discharged from hospital`;
     case 'app.used':
       return `${who} used ${e.appId}: ${e.detail}`;
+    case 'app.failed':
+      return `${who} had a problem with ${e.appId}: ${e.detail}`;
     case 'custom':
       return `[${e.source}] ${e.message}`;
   }

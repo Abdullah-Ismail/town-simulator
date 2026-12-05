@@ -401,6 +401,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         person.failed++;
         timeline.push({ at: startedAt, ok: false });
         person.complaint ??= `${j.name}: stuck at "${step}" (${reason})`;
+        ctx.world.emit({ type: 'app.failed', residentId: r.id, appId: spec.id, detail: `${j.name}: stuck at "${step}" (${reason})` });
         if (person.failed >= style.giveUpAfter && !quit.has(r.id)) {
           quit.add(r.id);
           ctx.world.emit({ type: 'custom', source: spec.id, message: `${r.firstName} ${r.lastName} stopped using ${spec.name} after ${person.failed} failed tries`, data: { residentId: r.id } });

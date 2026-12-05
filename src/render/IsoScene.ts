@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building, BuildingKind, Resident } from '../sim/types';
 import type { SimController } from '../controller';
+import { HEAT_CELL } from '../ui/heat';
 import { notableNow, thoughtOf } from '../ui/thoughts';
 import { Bubbles, type BubbleSpec } from './bubbles';
 import { AGE_COLORS, BUILDING_COLORS, ROOFS } from './palette';
@@ -76,6 +77,8 @@ export class IsoScene extends Phaser.Scene {
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
   private bubbles!: Bubbles;
+  private heatGfx!: Phaser.GameObjects.Graphics;
+  private heatShown = false;
 
   constructor() {
     super('iso');
@@ -94,6 +97,7 @@ export class IsoScene extends Phaser.Scene {
     sorted.forEach((b, i) => this.views.push(this.drawBuilding(b, 10 + i * 2)));
     this.selection = this.add.graphics().setDepth(19_000);
     this.bubbles = new Bubbles(this);
+    this.heatGfx = this.add.graphics().setDepth(17_500);
     // Fixed to the screen and far larger than it, so zooming never uncovers an edge.
     this.night = this.add.rectangle(-50_000, -50_000, 100_000, 100_000, 0x0b1a3a, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(20_000);
 
@@ -474,6 +478,7 @@ export class IsoScene extends Phaser.Scene {
     }
 
     this.drawBubbles(ps);
+    this.drawHeat();
 
     this.selection.clear();
     if (sel?.kind === 'resident') {
@@ -486,6 +491,28 @@ export class IsoScene extends Phaser.Scene {
       const v = this.views.find((x) => x.b.id === sel.id);
       if (v) this.selection.lineStyle(2.5, 0xffffff, 0.95).strokePoints(v.outline.points, true);
     }
+  }
+
+  /** "Where people spend time" overlay: warm cells where residents have been over about the last day. */
+  private drawHeat(): void {
+    const heat = this.ctl.heat;
+    const changed = heat.update();
+    if (!this.ctl.showHeat) {
+      if (this.heatShown) this.heatGfx.clear();
+      this.heatShown = false;
+      return;
+    }
+    if (!changed && this.heatShown) return;
+    this.heatShown = true;
+    const g = this.heatGfx.clear();
+    for (let cy = 0; cy < heat.rows; cy++)
+      for (let cx = 0; cx < heat.cols; cx++) {
+        const v = heat.level(cx, cy);
+        if (v < 0.08) continue;
+        const x = cx * HEAT_CELL;
+        const y = cy * HEAT_CELL;
+        this.poly(g, [[x, y, 0], [x + HEAT_CELL, y, 0], [x + HEAT_CELL, y + HEAT_CELL, 0], [x, y + HEAT_CELL, 0]], 0xe76624, 0.12 + 0.55 * v);
+      }
   }
 
   /** Where a resident's bubble goes: over their head outside, over the roof when inside. */

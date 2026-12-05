@@ -6,6 +6,7 @@ import type { SimController } from '../controller';
 import { AGE_COLORS, toCss } from '../render/palette';
 import { ACTIVITY_LABELS, OCCUPATION_LABELS, categoryOf, describeEvent, fullName, type EventCategory } from './describe';
 import { dayStory, eventThought, thoughtOf } from './thoughts';
+import { Dashboard } from './dashboard';
 
 const SPEEDS = [1, 5, 15, 60, 240];
 const MAX_LOG = 250;
@@ -18,12 +19,14 @@ export class Hud {
   private logDirty = true;
   private filter: EventCategory | 'all' = 'all';
   private lastSpeed = 15;
+  private dashboard!: Dashboard;
 
   constructor(
     private ctl: SimController,
     private root: HTMLElement,
   ) {
     this.root.innerHTML = this.template();
+    this.dashboard = new Dashboard(ctl.world, this.root);
     this.bind();
     ctl.world.bus.on((e) => {
       if (e.type === 'day.started') return;
@@ -31,7 +34,10 @@ export class Hud {
       if (this.log.length > MAX_LOG) this.log.length = MAX_LOG;
       this.logDirty = true;
     });
-    ctl.onTick(() => this.maybeRender());
+    ctl.onTick(() => {
+      this.dashboard.sample(); // every frame, so no sim hour is missed
+      this.maybeRender();
+    });
     ctl.onSelect(() => this.render());
     this.render();
   }
@@ -64,6 +70,20 @@ export class Hud {
         <canvas id="spark" width="320" height="56" aria-label="Sick residents over the last 7 days"></canvas>
         <div class="legend">${legend}<span class="chip"><i class="sick"></i>sick</span></div>
       </section>
+      <section class="dash">
+        <details open id="dash-details"><summary><h2>Dashboard</h2></summary>
+          <p class="dash-title">What everyone is doing now</p>
+          <canvas id="dash-now" height="22" aria-label="What residents are doing now"></canvas>
+          <div class="legend" id="dash-legend"></div>
+          <p class="dash-title">Last 24 hours: out &amp; about, and resting or in care</p>
+          <canvas id="dash-day" height="90" aria-label="Residents out and about, and sick, per hour over the last 24 hours"></canvas>
+          <p class="dash-title">App use per hour <span class="chip"><i style="background:#338ced"></i>uses</span> <span class="chip"><i style="background:#eb6263"></i>problems</span></p>
+          <canvas id="dash-app" height="80" aria-label="App uses and problems per hour over the last 24 hours"></canvas>
+          <p class="dash-title">App use by day and hour</p>
+          <canvas id="dash-week" height="96" aria-label="App uses by day and hour over the last 7 days"></canvas>
+          <label class="toggle"><input type="checkbox" id="heat"> Show where people spend time on the map</label>
+        </details>
+      </section>
       <section id="inspector-wrap">
         <h2>Inspector</h2>
         <div id="inspector" class="inspector"><p class="muted">Click a resident or building on the map.</p></div>
@@ -82,6 +102,9 @@ export class Hud {
   }
 
   private bind(): void {
+    this.root.querySelector<HTMLInputElement>('#heat')?.addEventListener('change', (e) => {
+      this.ctl.showHeat = (e.target as HTMLInputElement).checked;
+    });
     this.root.querySelector<HTMLInputElement>('#bubbles')?.addEventListener('change', (e) => {
       this.ctl.bubbles = (e.target as HTMLInputElement).checked;
     });
@@ -138,6 +161,8 @@ export class Hud {
     });
     this.renderStats();
     this.renderSpark();
+    if ((this.$('#dash-details') as HTMLDetailsElement).open) this.dashboard.render(this.root);
+    else this.dashboard.sample();
     this.renderInspector();
     if (this.logDirty) this.renderLog();
   }

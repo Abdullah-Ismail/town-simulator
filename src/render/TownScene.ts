@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building } from '../sim/types';
 import type { SimController } from '../controller';
+import { HEAT_CELL } from '../ui/heat';
 import { notableNow, thoughtOf } from '../ui/thoughts';
 import { Bubbles, type BubbleSpec } from './bubbles';
 import { AGE_COLORS, BUILDING_COLORS, ROOFS, TILE } from './palette';
@@ -15,6 +16,8 @@ export class TownScene extends Phaser.Scene {
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
   private bubbles!: Bubbles;
+  private heatGfx!: Phaser.GameObjects.Graphics;
+  private heatShown = false;
 
   constructor() {
     super('town');
@@ -32,6 +35,7 @@ export class TownScene extends Phaser.Scene {
     this.drawMap();
     this.night = this.add.rectangle(0, 0, W, H, 0x0b1a3a, 0).setOrigin(0, 0);
     this.windows = this.add.graphics();
+    this.heatGfx = this.add.graphics();
     this.people = this.add.graphics();
     this.bubbles = new Bubbles(this);
 
@@ -184,6 +188,25 @@ export class TownScene extends Phaser.Scene {
       .setResolution(2);
   }
 
+  private drawHeat(): void {
+    const heat = this.ctl.heat;
+    const changed = heat.update();
+    if (!this.ctl.showHeat) {
+      if (this.heatShown) this.heatGfx.clear();
+      this.heatShown = false;
+      return;
+    }
+    if (!changed && this.heatShown) return;
+    this.heatShown = true;
+    const g = this.heatGfx.clear();
+    const s = HEAT_CELL * TILE;
+    for (let cy = 0; cy < heat.rows; cy++)
+      for (let cx = 0; cx < heat.cols; cx++) {
+        const v = heat.level(cx, cy);
+        if (v >= 0.08) g.fillStyle(0xe76624, 0.12 + 0.55 * v).fillRect(cx * s, cy * s, s, s);
+      }
+  }
+
   private drawPeople(): void {
     const world = this.ctl.world;
     const m = world.clock.time % 1440;
@@ -237,6 +260,7 @@ export class TownScene extends Phaser.Scene {
         specs.push({ id: r.id, x: r.pos.x * TILE, y: r.pos.y * TILE - 8, text: `${r.firstName}: ${n.text}`, selected: false, notable: true });
       }
     this.bubbles.show(specs, this.cameras.main.zoom);
+    this.drawHeat();
     if (sel?.kind === 'building') {
       const b = world.map.get(sel.id);
       g.lineStyle(3, 0xffffff, 0.9).strokeRect(b.x * TILE - 2, b.y * TILE - 2, b.w * TILE + 4, b.h * TILE + 4);

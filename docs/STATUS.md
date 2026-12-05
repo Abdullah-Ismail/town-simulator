@@ -26,6 +26,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Follow a resident**: speech bubbles and a "Today so far" story in the inspector (`src/ui/thoughts.ts`, `src/render/bubbles.ts`).
 
+- **Live dashboard**: charts beside the map and a heat overlay (`src/ui/dashboard.ts`, `src/ui/heat.ts`); new `app.failed` event for failed journeys.
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

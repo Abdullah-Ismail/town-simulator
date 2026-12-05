@@ -21,6 +21,8 @@ export function eventThought(e: TimedEvent, w: World): string | null {
   switch (e.type) {
     case 'app.used':
       return `Using ${e.appId}: ${lower(e.detail)}`;
+    case 'app.failed':
+      return `Ugh, ${e.appId} isn't working: ${lower(e.detail)}`;
     case 'illness.symptoms':
       return `I don't feel well… (${lower(DISEASES[e.disease].label)})`;
     case 'illness.worsened':
