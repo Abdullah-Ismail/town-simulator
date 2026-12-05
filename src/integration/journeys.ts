@@ -15,6 +15,14 @@
  *  - the report lists every journey: how many residents tried it, how many
  *    finished, and the step and error that stopped the rest.
  *
+ * Residents behave like real users (see personas.ts): each has a style
+ * (everyday, impatient, not good with technology, careful) that sets how long
+ * they wait, whether they retry after a server error, whether they tap a
+ * submit button twice, how often they slip, and after how many failures they
+ * stop using the app. Apps can list the languages they offer; residents who
+ * cannot read any of them are counted instead of adopting. `--behaviour simple`
+ * turns all of this off (residents act like a test script).
+ *
  * Decisions about who does what and when use the world's seeded RNG; steps
  * get their own seeded RNG per run, so the same seed gives the same story.
  */
@@ -25,7 +33,8 @@ import type { AdapterContext, AdapterReport, AppAdapter } from './adapter';
 import type { ApiClient, ApiResult, Session } from './http';
 import { SessionPool } from './http';
 import { TaskQueue } from './queue';
-import { esc, htmlTable } from './report';
+import { languageName, stars, userStyle, type PersonaId, type UserStyle } from './personas';
+import { esc, fmt, htmlTable } from './report';
 
 /** A resident using the app, as seen from inside a journey. */
 export interface Actor {
@@ -39,6 +48,14 @@ export interface Actor {
   readonly password: string;
   /** Seeded randomness for this journey run. Use it instead of Math.random. */
   readonly rng: Rng;
+  /** How this resident behaves as a user: persona, patience, retries, languages they read. */
+  readonly style: UserStyle;
+  /**
+   * True when this resident slips here (a typo, the wrong field, a skipped
+   * box). Low-tech users slip most. Use it to try the app's error handling:
+   * `const q = a.mistake() ? 'braed' : 'bread'`.
+   */
+  mistake(): boolean;
   /** Kept between this resident's journeys (e.g. ids of things they created). */
   readonly memory: Record<string, unknown>;
   /** Shared by everyone in this run; fill it in `setup` (e.g. a product list). */
@@ -53,11 +70,20 @@ export interface Actor {
    * One named step. `call` makes the API request(s); the step fails if the
    * result is not ok or `expect` returns false or a reason. Returns the data.
    */
-  step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string): Promise<T>;
+  step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string, opts?: StepOptions): Promise<T>;
   /** A step with no API call, for checking something you already have. */
   check(name: string, ok: boolean, reason?: string): void;
   /** End the journey early without counting it as stuck (e.g. nothing to buy today). */
   skip(reason: string): never;
+}
+
+export interface StepOptions {
+  /**
+   * A submit-style step (pay, send, book) that impatient or low-tech users
+   * may tap twice: the call is then sent twice at once. Good for finding
+   * duplicate orders. Check for duplicates in a later step.
+   */
+  doubleTap?: boolean;
 }
 
 export interface Anon {
@@ -116,6 +142,34 @@ export interface AppTestSpec {
   findings?: (results: JourneyResult[], ctx: AdapterContext) => string[];
   /** Parallel API work (default 8). */
   concurrency?: number;
+  /**
+   * Languages the app can be used in (ISO codes, e.g. ['en'] or ['ar', 'en']).
+   * Residents who read none of them do not adopt it and are counted in the
+   * report. Leave out if unknown.
+   */
+  languages?: string[];
+  /** 'realistic' (default): residents act like real users. 'simple': like a test script. `--behaviour` overrides. */
+  behaviour?: 'realistic' | 'simple';
+}
+
+/** How app users felt, from the realistic-behaviour layer. */
+export interface UserFeelings {
+  behaviour: 'realistic' | 'simple';
+  users: number;
+  /** Average star rating 1-5 over users who tried something. */
+  rating: number;
+  ratings: Record<number, number>;
+  gaveUp: number;
+  byPersona: { persona: PersonaId; label: string; users: number; tries: number; worked: number; rating: number; gaveUp: number }[];
+  /** Most common complaints, from each unhappy user's worst moment. */
+  complaints: { text: string; users: number }[];
+  retries: number;
+  retriesThatWorked: number;
+  doubleTaps: number;
+  doubleTapsBothAccepted: number;
+  waitedTooLong: number;
+  /** Residents who would have used the app but read none of its languages. */
+  languageLeftOut: { reads: string; residents: number }[];
 }
 
 export interface JourneyResult {
@@ -180,6 +234,19 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   }
   let runs = 0;
   let adapterBugs: string[] = [];
+  // Realistic behaviour
+  let simple = spec.behaviour === 'simple';
+  const styles = new Map<number, UserStyle>();
+  const people = new Map<number, { tries: number; failed: number; complaint?: string }>();
+  const quit = new Set<number>();
+  const leftOut = new Map<string, number>();
+  const counters = { retries: 0, retriesThatWorked: 0, doubleTaps: 0, doubleTapsBothAccepted: 0, waitedTooLong: 0 };
+  const styleOf = (ctx: AdapterContext, r: Readonly<Resident>) => {
+    let st = styles.get(r.id);
+    if (!st) styles.set(r.id, (st = userStyle(r, ctx.world.profile, ctx.world.seed, simple)));
+    return st;
+  };
+  const RETRYABLE = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 
   const start = (ctx: AdapterContext, sessions: SessionPool, r: Readonly<Resident>, j: Journey) => {
     const n = ++runs;
@@ -188,6 +255,9 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     t.started++;
     queue.push(r.id, async () => {
       const seed = Math.floor(hash01(ctx.world.seed, r.id, n) * 1e5) * 7919 + n;
+      const style = styleOf(ctx, r);
+      // Separate stream for behaviour, so turning it on or off does not change the journey's own choices.
+      const habits = new Rng(seed ^ 0x5bd1e995);
       const mem = memory.get(r.id) ?? {};
       memory.set(r.id, mem);
       const anon: Anon = {
@@ -211,18 +281,37 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         email: email(r),
         password: password(r),
         rng: new Rng(seed),
+        style,
+        mistake: () => habits.chance(style.mistakes),
         memory: mem,
         shared,
         now: new Date(ctx.baseDate.getTime() + ctx.world.clock.minute * 60_000),
         session: sessions.get(email(r)),
         anon,
-        async step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string): Promise<T> {
+        async step<T>(name: string, call: () => Promise<ApiResult<T>>, expect?: (data: T) => boolean | string, opts?: StepOptions): Promise<T> {
           let res: ApiResult<T>;
-          try {
-            res = await call();
-          } catch (err) {
+          let ms = 0;
+          for (let attempt = 0; ; attempt++) {
+            const t0 = performance.now();
+            try {
+              if (opts?.doubleTap && habits.chance(style.doubleTap)) {
+                counters.doubleTaps++;
+                const [first, second] = await Promise.all([call(), call()]);
+                if (first.ok && second.ok) counters.doubleTapsBothAccepted++;
+                res = first;
+              } else res = await call();
+            } catch (err) {
+              res = { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
+            }
+            ms = performance.now() - t0;
+            if (attempt > 0 && res.ok) counters.retriesThatWorked++;
+            if (res.ok || !RETRYABLE(res.status) || attempt >= style.retries) break;
+            counters.retries++;
+          }
+          if (res.ok && ms > style.patienceMs) {
+            counters.waitedTooLong++;
             mark(name, false);
-            throw new StepFailed(name, err instanceof Error ? err.message : String(err));
+            throw new StepFailed(name, `gave up waiting (${(ms / 1000).toFixed(1)} s)`);
           }
           if (!res.ok) {
             mark(name, false);
@@ -252,8 +341,11 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         },
       };
       const t0 = performance.now();
+      const person = people.get(r.id) ?? { tries: 0, failed: 0 };
+      people.set(r.id, person);
       try {
         await j.run(actor);
+        person.tries++;
         t.finished++;
         t.ms += performance.now() - t0;
         let d = done.get(r.id);
@@ -267,6 +359,13 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         }
         const step = err instanceof StepFailed ? err.step : '(error in the test itself)';
         const reason = err instanceof StepFailed ? err.reason : err instanceof Error ? err.message : String(err);
+        person.tries++;
+        person.failed++;
+        person.complaint ??= `${j.name}: stuck at "${step}" (${reason})`;
+        if (person.failed >= style.giveUpAfter && !quit.has(r.id)) {
+          quit.add(r.id);
+          ctx.world.emit({ type: 'custom', source: spec.id, message: `${r.firstName} ${r.lastName} stopped using ${spec.name} after ${person.failed} failed tries`, data: { residentId: r.id } });
+        }
         if (!(err instanceof StepFailed) && adapterBugs.length < 20) adapterBugs.push(`${j.name}: ${reason}`);
         const byErr = t.stuck.get(step) ?? new Map<string, number>();
         byErr.set(reason, (byErr.get(reason) ?? 0) + 1);
@@ -299,6 +398,90 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       };
     });
 
+  const feelings = (ctx: AdapterContext): UserFeelings => {
+    const users = ctx.world.residents.filter((r) => r.apps.includes(spec.id));
+    const ratings: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const byPersona = new Map<PersonaId, UserFeelings['byPersona'][number] & { starSum: number; rated: number }>();
+    const complaints = new Map<string, number>();
+    let starSum = 0;
+    let rated = 0;
+    for (const r of users) {
+      const st = styleOf(ctx, r);
+      const p = people.get(r.id) ?? { tries: 0, failed: 0 };
+      const row = byPersona.get(st.persona) ?? { persona: st.persona, label: st.label, users: 0, tries: 0, worked: 0, rating: 0, gaveUp: 0, starSum: 0, rated: 0 };
+      byPersona.set(st.persona, row);
+      row.users++;
+      row.tries += p.tries;
+      row.worked += p.tries - p.failed;
+      if (quit.has(r.id)) row.gaveUp++;
+      if (p.tries === 0) continue;
+      const s5 = stars(p.tries, p.failed, quit.has(r.id));
+      ratings[s5]++;
+      starSum += s5;
+      rated++;
+      row.starSum += s5;
+      row.rated++;
+      if (s5 <= 2 && 'complaint' in p && p.complaint) complaints.set(p.complaint, (complaints.get(p.complaint) ?? 0) + 1);
+    }
+    const order: PersonaId[] = ['everyday', 'impatient', 'low-tech', 'careful'];
+    return {
+      behaviour: simple ? 'simple' : 'realistic',
+      users: users.length,
+      rating: rated ? starSum / rated : 0,
+      ratings,
+      gaveUp: quit.size,
+      byPersona: [...byPersona.values()]
+        .sort((a, b) => order.indexOf(a.persona) - order.indexOf(b.persona))
+        .map(({ starSum: sum, rated: n, ...row }) => ({ ...row, rating: n ? sum / n : 0 })),
+      complaints: [...complaints.entries()].map(([text, n]) => ({ text, users: n })).sort((a, b) => b.users - a.users).slice(0, 6),
+      ...counters,
+      languageLeftOut: [...leftOut.entries()].map(([reads, residents]) => ({ reads, residents })).sort((a, b) => b.residents - a.residents),
+    };
+  };
+
+  const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+  const feelingsSection = (f: UserFeelings): { title: string; html: string } => {
+    const starBar = (n: number) => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
+    const parts: string[] = [];
+    if (f.behaviour === 'simple') parts.push('<p>Residents acted like a test script (<code>--behaviour simple</code>): no waiting limits, retries, double taps, slips or giving up.</p>');
+    else
+      parts.push(
+        `<p>Average rating <b>${esc(fmt(f.rating))} ${esc(starBar(f.rating))}</b> from ${esc(f.ratings[1] + f.ratings[2] + f.ratings[3] + f.ratings[4] + f.ratings[5])} users who tried something. ` +
+          `${esc(f.gaveUp)} of ${esc(f.users)} stopped using the app after repeated failures.</p>`,
+      );
+    parts.push(
+      htmlTable(
+        ['Kind of user', 'Users', 'Tries', 'Worked', 'Success', 'Rating', 'Gave up'],
+        f.byPersona.map((p) => [p.label, p.users, p.tries, p.worked, p.tries ? `${Math.round((p.worked / p.tries) * 100)}%` : '–', p.rating ? fmt(p.rating) : '–', p.gaveUp]),
+      ),
+    );
+    if (f.complaints.length) parts.push(`<p>What unhappy users would say (their first bad moment):</p>${htmlTable(['Complaint', 'Users'], f.complaints.map((c) => [c.text, c.users]))}`);
+    const habits: (string | number)[][] = [];
+    if (f.retries) habits.push(['Tried a step again after a server error or no answer', `${times(f.retries)}; ${f.retriesThatWorked} then worked`]);
+    if (f.doubleTaps) habits.push(['Tapped a submit button twice', `${times(f.doubleTaps)}; the app accepted both taps ${times(f.doubleTapsBothAccepted)}`]);
+    if (f.waitedTooLong) habits.push(['Gave up waiting for an answer', f.waitedTooLong]);
+    if (habits.length) parts.push(htmlTable(['What users did', 'How often'], habits));
+    if (f.languageLeftOut.length)
+      parts.push(`<p>Left out by language (wanted the app, but it is not offered in a language they read):</p>${htmlTable(['Reads', 'Residents'], f.languageLeftOut.map((l) => [l.reads, l.residents]))}`);
+    return { title: 'How users felt', html: parts.join('') };
+  };
+
+  const feelingFindings = (f: UserFeelings): string[] => {
+    const out: string[] = [];
+    if (f.behaviour === 'realistic' && f.users) {
+      out.push(`Users rated the app ${fmt(f.rating)} out of 5 on average; ${f.gaveUp} of ${f.users} gave up on it after repeated failures.`);
+      const rows = f.byPersona.filter((p) => p.tries >= 5);
+      const best = [...rows].sort((a, b) => b.worked / b.tries - a.worked / a.tries)[0];
+      const worst = [...rows].sort((a, b) => a.worked / a.tries - b.worked / b.tries)[0];
+      if (best && worst && best !== worst && best.worked / best.tries - worst.worked / worst.tries >= 0.1)
+        out.push(`"${worst.label}" users did worst: ${Math.round((worst.worked / worst.tries) * 100)}% of their tries worked, against ${Math.round((best.worked / best.tries) * 100)}% for "${best.label}".`);
+      if (f.doubleTapsBothAccepted) out.push(`The app accepted both taps when users pressed a submit button twice (${f.doubleTapsBothAccepted} times). Check for duplicate orders or bookings.`);
+    }
+    const left = f.languageLeftOut.reduce((a, l) => a + l.residents, 0);
+    if (left) out.push(`${left} residents who would have used the app could not, because it is not offered in a language they read (${f.languageLeftOut.map((l) => `${l.residents} read ${l.reads}`).join(', ')}).`);
+    return out;
+  };
+
   return {
     id: spec.id,
     name: spec.name,
@@ -312,6 +495,10 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
 
     async connect(ctx) {
       if (ctx.strictOrder) queue.concurrency = 1;
+      if (ctx.options.behaviour) {
+        if (ctx.options.behaviour !== 'simple' && ctx.options.behaviour !== 'realistic') throw new Error('--behaviour must be "realistic" or "simple".');
+        simple = ctx.options.behaviour === 'simple';
+      }
       const path = spec.healthPath ?? '/';
       const res = await ctx.client.request(path, 'GET', path);
       if (res.status === 0) throw new Error(`${spec.name} is not answering at ${ctx.client.baseUrl}${path} (${res.error}). Start the app first, or pass --url.`);
@@ -329,15 +516,24 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         id: spec.id,
         name: spec.name,
         description: spec.description,
-        adoption: (r, rng) => eligible(r) && adoption(r, rng),
+        adoption: (r, rng) => {
+          if (!eligible(r) || !adoption(r, rng)) return false;
+          const reads = styleOf(ctx, r).reads;
+          if (spec.languages?.length && !reads.some((l) => spec.languages!.includes(l))) {
+            const key = reads.map(languageName).join(' and ');
+            leftOut.set(key, (leftOut.get(key) ?? 0) + 1);
+            return false;
+          }
+          return true;
+        },
         onKeyMoment(r, moment: KeyMoment) {
-          if (moment.kind !== 'feltSick') return;
+          if (moment.kind !== 'feltSick' || quit.has(r.id)) return;
           for (const j of spec.journeys) if (j.onSick && ready(r, j)) start(ctx, sessions, r, j);
         },
         onHour(api) {
           const hour = Math.floor((api.now % 1440) / 60);
           for (const r of api.residents()) {
-            if (!r.apps.includes(spec.id) || AWAKE_BLOCKERS.includes(r.activity)) continue;
+            if (!r.apps.includes(spec.id) || AWAKE_BLOCKERS.includes(r.activity) || quit.has(r.id)) continue;
             for (const j of spec.journeys) {
               if (j.onSick && !j.once && !j.perDay) continue;
               const [from, to] = j.hours ?? DEFAULT_HOURS;
@@ -388,6 +584,8 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         }
         findings.push(line);
       }
+      const felt = feelings(ctx);
+      findings.push(...feelingFindings(felt));
       if (adapterBugs.length) findings.push(`The test code itself threw errors (not the app's fault): ${adapterBugs.slice(0, 3).join('; ')}.`);
       findings.push(...(spec.findings?.(rs, ctx) ?? []));
 
@@ -411,9 +609,10 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
               (described.length ? `<ul>${described.map((r) => `<li><b>${esc(r.name)}</b>: ${esc(r.description)}</li>`).join('')}</ul>` : '') + journeysHtml,
           },
           ...(stuckRows.length ? [{ title: 'Where people got stuck', html: htmlTable(['Journey', 'Step', 'Times', 'Most common error'], stuckRows) }] : []),
+          feelingsSection(felt),
           { title: 'Every step', html: htmlTable(['Journey', 'Step', 'Worked', 'Failed'], stepRows) },
         ],
-        data: { journeys: rs, adapterBugs },
+        data: { journeys: rs, adapterBugs, users: felt },
       };
     },
   };

@@ -28,6 +28,14 @@ export default function ({ defineAppTest }: TownTesterKit) {
       loginBody: (email: string, password: string) => ({ email, password }),
     },
 
+    // Languages the app can be used in. Residents who read none of them are
+    // counted as left out (try --profile iraq for an Arabic-speaking town).
+    // languages: ['en'],
+
+    // Residents act like real users (impatience, retries, double taps on steps
+    // marked { doubleTap: true }, slips via a.mistake(), giving up). Run with
+    // --behaviour simple to make them act like a test script.
+
     journeys: [
       {
         name: 'Sign up',

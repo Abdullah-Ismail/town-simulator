@@ -47,6 +47,12 @@ export interface TownProfile {
   season: Partial<Record<DiseaseId | 'foodPoisoning', number[]>>;
   /** Month (0 = January) the sim starts in when none is given. */
   defaultStartMonth: number;
+  /**
+   * Which languages residents can read an app in (ISO codes), as weighted
+   * groups. Used by app tests to find residents an app's languages leave out.
+   * Default: everyone reads English.
+   */
+  languages?(age: number, techSavvy: number): readonly (readonly [string[], number])[];
 }
 
 export type Member = { age: number; sex: 'F' | 'M' };

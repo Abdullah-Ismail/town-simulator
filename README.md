@@ -37,7 +37,7 @@ npm run new-test -- --app ../my-app --name "My app" --url http://localhost:3000
 npm run bridge -- --adapter-file ../my-app/town-test/adapter.ts --days 7
 ```
 
-Try it on the sample: `node examples/sample-shop/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7`. It finds the shop's two planted bugs.
+Try it on the sample: `node examples/sample-shop/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 7`. It finds the shop's two planted bugs. Residents act like real users: some are impatient, some are not good with technology, some only read Arabic (in the Iraq town), and some give up ([docs/realistic-users.md](docs/realistic-users.md)).
 
 This is also packaged as a Claude skill, [skills/town-tester/SKILL.md](skills/town-tester/SKILL.md): ask Claude to "test my app with the town tester" and it reads the app, writes the journeys, runs the town and reports back.
 

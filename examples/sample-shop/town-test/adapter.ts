@@ -26,6 +26,8 @@ export default function ({ defineAppTest }: TownTesterKit) {
     http: { loginPath: '/api/login', auth: 'bearer' },
     // Adults shop; teens 16+ sometimes do.
     eligible: (r) => r.age >= 16,
+    // The shop is English only. In an Arabic-speaking town (--profile iraq) the report counts who that leaves out.
+    languages: ['en'],
 
     journeys: [
       {
@@ -53,7 +55,8 @@ export default function ({ defineAppTest }: TownTesterKit) {
           }
           const cart = await a.step('Open basket', () => a.session.get<{ total: number }>('/api/cart', '/api/cart'));
           a.check('Basket has a total', cart.total > 0, 'basket total is zero');
-          const order = await a.step('Pay', () => a.session.post<{ id: string }>('/api/checkout', '/api/checkout', {}));
+          // Impatient and low-tech users sometimes tap Pay twice.
+          const order = await a.step('Pay', () => a.session.post<{ id: string }>('/api/checkout', '/api/checkout', {}), undefined, { doubleTap: true });
           a.memory.lastOrder = order.id;
           await a.step('See order in history', () => a.session.get<{ id: string }[]>('/api/orders', '/api/orders'), (os) => os.some((o) => o.id === order.id) || 'new order missing from history');
         },
@@ -65,10 +68,13 @@ export default function ({ defineAppTest }: TownTesterKit) {
         perDay: 0.25,
         hours: [7, 11],
         async run(a) {
-          const found = await a.step('Search "bread"', () => a.anon.get<Product[]>('/api/products?q=', '/api/products?q=bread'));
+          // Some users mistype; does search still find it?
+          const typo = a.mistake();
+          const found = await a.step('Search "bread"', () => a.anon.get<Product[]>('/api/products?q=', `/api/products?q=${typo ? 'braed' : 'bread'}`));
+          if (!found.length && typo) a.check('Find bread despite a typo', false, 'search finds nothing for "braed"');
           if (!found.length) a.skip('bread not listed');
           await a.step('Add to basket', () => a.session.post('/api/cart', '/api/cart', { productId: found[0].id, qty: 1 }));
-          await a.step('Pay', () => a.session.post('/api/checkout', '/api/checkout', {}));
+          await a.step('Pay', () => a.session.post('/api/checkout', '/api/checkout', {}), undefined, { doubleTap: true });
         },
       },
       {
