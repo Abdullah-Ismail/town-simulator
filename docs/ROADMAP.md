@@ -17,7 +17,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 - [x] **8. Follow a resident.** Click anyone: a speech bubble says what they are doing in their own words ("Heading to FreshMart", "Using symptom-checker: recommends clinic"), and the inspector shows "Today so far", their day as a story, next to the plan. Bubbles also pop up over anyone doing something notable (toggle "Speech bubbles"). Works in both views.
 - [x] **9. A live dashboard beside the map.** A Dashboard section in the side panel: what everyone is doing now, the last 24 hours, app uses and app problems per hour, a day-by-hour heatmap of app use (all with hover details), and a "where people spend time" heat overlay on the map. Journey tests now record failures as `app.failed` events, so problems show up wherever the town is shown.
 - [x] **10. Replay.** Every bridge run writes a `.replay.json`; open it in the browser town (`?replay=` or "Open a replay…") to play, pause and scrub, with red marks for app problems and buttons that jump to each one and follow the resident it happened to. See [replay.md](replay.md).
-- [ ] **11. Day, night and weather.** Smooth sunsets, lights in windows, rain and dust storms.
+- [x] **11. Day, night and weather.** Orange sunrises and sunsets, blue nights with lit windows, clouds, rain and dust storms, plus the weather and temperature under the clock. Weather follows each town profile's climate (the Iraqi town gets spring dust storms and dry summers) and the seed, so replays match. Looks only: it does not change what residents do or any test result. See [weather.md](weather.md).
 
 ## Wider reach
 

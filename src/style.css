@@ -18,6 +18,8 @@ header { display: flex; justify-content: space-between; align-items: baseline; g
 h1 { font-size: 16px; margin: 0; }
 h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 6px; }
 .clock { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent); }
+.when { text-align: end; }
+.weather { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .speeds { display: flex; gap: 4px; }
 button { background: var(--card); color: var(--text); border: 1px solid #2c3a4b; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
 button:hover { border-color: var(--accent); }

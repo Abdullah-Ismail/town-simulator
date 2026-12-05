@@ -288,6 +288,15 @@ export const iraqProfile: TownProfile = {
     foodPoisoning: [0.6, 0.6, 0.7, 0.9, 1.1, 1.4, 1.6, 1.7, 1.5, 1.1, 0.8, 0.6],
   },
   defaultStartMonth: 0,
+  // Central Iraq (Babil / Hillah), looks only: rain from November to April and
+  // none in summer, dust storms mostly March to July, very hot summers.
+  // Chances per 6-hour block (assumption, see docs/calibration.md "Weather").
+  climate: {
+    cloudy: [0.3, 0.28, 0.25, 0.2, 0.1, 0.03, 0.02, 0.02, 0.04, 0.12, 0.22, 0.3],
+    rain: [0.12, 0.1, 0.1, 0.07, 0.02, 0, 0, 0, 0, 0.03, 0.08, 0.12],
+    dust: [0.02, 0.04, 0.08, 0.1, 0.1, 0.12, 0.1, 0.06, 0.04, 0.03, 0.02, 0.02],
+    temperature: [10, 13, 17, 23, 29, 33, 35, 35, 31, 25, 17, 12],
+  },
   // Assumption, not a measured figure (see docs/calibration.md): a Babil town is
   // Arabic-speaking; English reading is commoner among younger, tech-savvy
   // residents; a small Kurdish-speaking minority.

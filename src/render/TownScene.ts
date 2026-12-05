@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building } from '../sim/types';
 import type { SimController } from '../controller';
+import { Sky } from './sky';
 import { HEAT_CELL } from '../ui/heat';
 import { notableNow, thoughtOf } from '../ui/thoughts';
 import { Bubbles, type BubbleSpec } from './bubbles';
@@ -11,7 +12,7 @@ import { AGE_COLORS, BUILDING_COLORS, ROOFS, TILE } from './palette';
 export class TownScene extends Phaser.Scene {
   private ctl!: SimController;
   private people!: Phaser.GameObjects.Graphics;
-  private night!: Phaser.GameObjects.Rectangle;
+  private sky!: Sky;
   private windows!: Phaser.GameObjects.Graphics;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
@@ -33,7 +34,8 @@ export class TownScene extends Phaser.Scene {
     const H = map.height * TILE;
     this.cameras.main.setBackgroundColor('#1b2430');
     this.drawMap();
-    this.night = this.add.rectangle(0, 0, W, H, 0x0b1a3a, 0).setOrigin(0, 0);
+    // Depth 0 and made before windows and people, so lit windows still show at night.
+    this.sky = new Sky(this, this.ctl, 0, 0.5);
     this.windows = this.add.graphics();
     this.heatGfx = this.add.graphics();
     this.people = this.add.graphics();
@@ -209,11 +211,9 @@ export class TownScene extends Phaser.Scene {
 
   private drawPeople(): void {
     const world = this.ctl.world;
-    const m = world.clock.time % 1440;
-    // Night darkness: 0 by day, up to 0.5 at night, with dawn/dusk ramps.
-    const h = m / 60;
-    const dark = h < 5 ? 1 : h < 7 ? 1 - (h - 5) / 2 : h < 18 ? 0 : h < 20.5 ? (h - 18) / 2.5 : 1;
-    this.night.setFillStyle(0x0b1a3a, dark * 0.5);
+    // Sky: night, sunrise/sunset glow and weather, drawn above the map.
+    this.sky.update();
+    const dark = this.sky.look.dark;
 
     // Lit windows in homes where someone is awake after dark.
     this.windows.clear();

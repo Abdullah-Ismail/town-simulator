@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building, BuildingKind, Resident } from '../sim/types';
 import type { SimController } from '../controller';
+import { Sky } from './sky';
 import { HEAT_CELL } from '../ui/heat';
 import { notableNow, thoughtOf } from '../ui/thoughts';
 import { Bubbles, type BubbleSpec } from './bubbles';
@@ -72,7 +73,7 @@ export class IsoScene extends Phaser.Scene {
   /** Name label per public building, to show how many people are inside. */
   private named = new Map<number, { text: Phaser.GameObjects.Text; count: number }>();
   private people = new Map<number, Phaser.GameObjects.Graphics>();
-  private night!: Phaser.GameObjects.Rectangle;
+  private sky!: Sky;
   private selection!: Phaser.GameObjects.Graphics;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
@@ -98,8 +99,7 @@ export class IsoScene extends Phaser.Scene {
     this.selection = this.add.graphics().setDepth(19_000);
     this.bubbles = new Bubbles(this);
     this.heatGfx = this.add.graphics().setDepth(17_500);
-    // Fixed to the screen and far larger than it, so zooming never uncovers an edge.
-    this.night = this.add.rectangle(-50_000, -50_000, 100_000, 100_000, 0x0b1a3a, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(20_000);
+    this.sky = new Sky(this, this.ctl, 20_000);
 
     const cam = this.cameras.main;
     const left = iso(0, map.height).x;
@@ -397,12 +397,6 @@ export class IsoScene extends Phaser.Scene {
 
   // ------------------------------------------------------- every frame
 
-  /** Darkness 0 (day) to 1 (night), with dawn and dusk ramps. */
-  private darkness(): number {
-    const h = (this.ctl.world.clock.time % 1440) / 60;
-    return h < 5 ? 1 : h < 7 ? 1 - (h - 5) / 2 : h < 18 ? 0 : h < 20.5 ? (h - 18) / 2.5 : 1;
-  }
-
   private visible(r: Readonly<Resident>): boolean {
     if (r.locationId === null) return true;
     return this.ctl.world.map.get(r.locationId).kind === 'park';
@@ -422,8 +416,8 @@ export class IsoScene extends Phaser.Scene {
 
   private drawDynamic(): void {
     const world = this.ctl.world;
-    const dark = this.darkness();
-    this.night.setFillStyle(0x0b1a3a, dark * 0.55);
+    this.sky.update();
+    const dark = this.sky.look.dark;
     // Keep building names readable when zoomed out.
     const ls = Math.max(1, 0.85 / this.cameras.main.zoom);
     for (const l of this.labels) l.setScale(ls);
