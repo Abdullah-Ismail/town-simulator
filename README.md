@@ -2,7 +2,9 @@
 
 A top-down 2D, agent-based town that runs in the browser. About 100 residents live, work, study, exercise, get sick and visit the clinic or hospital, all moving around the map on a sim clock. It is meant as a **test lab for apps**: later, residents will "use" real apps (for example an e-health app) so you can see how a town of people would interact with them.
 
-![Town screenshot](docs/screenshot.png)
+![The town in 2.5D](docs/screenshot-iso.png)
+
+The town is drawn in 2.5D (isometric) by default; add `?view=flat` (or click "Show flat map") for the original top-down map.
 
 ## Run it
 
@@ -26,7 +28,7 @@ Other commands:
 | `npm run new-test -- --app ../my-app --name "My app"` | Write a starter test (journeys) for any web app, see below |
 | `npm run build` | Type check and build a static site into `dist/` |
 
-URL options: `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app), `?profile=iraq` (Iraqi town), `?month=9` (start in September, for the seasons).
+URL options: `?view=flat` (top-down map instead of 2.5D), `?seed=123` (different town/people), `?pop=150` (population), `?speed=60`, `?apps=none` (turn off the example app), `?profile=iraq` (Iraqi town), `?month=9` (start in September, for the seasons).
 
 ## Test your own app (town tester)
 

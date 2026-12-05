@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import { SimController } from './controller';
+import { IsoScene } from './render/IsoScene';
 import { TownScene } from './render/TownScene';
 import { symptomChecker } from './sim/plugins/examples/symptomChecker';
 import { World } from './sim/world';
@@ -27,7 +28,9 @@ const game = new Phaser.Game({
   antialias: true,
   scene: [],
 });
-game.scene.add('town', TownScene, true, { ctl });
+// 2.5D isometric town by default; ?view=flat for the original top-down map.
+if (params.get('view') === 'flat') game.scene.add('town', TownScene, true, { ctl });
+else game.scene.add('iso', IsoScene, true, { ctl });
 
 // Handy for poking at the sim from the browser console (and for future tooling).
-Object.assign(window, { town: world, sim: ctl });
+Object.assign(window, { town: world, sim: ctl, game });
