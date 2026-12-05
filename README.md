@@ -21,6 +21,7 @@ Other commands:
 | `npm run sim -- --days 30 --seed 7` | Run the town without graphics and print a daily health summary (add `--profile iraq --month 9`) |
 | `npm run calibrate -- --profile iraq` | Compare a profile's generated towns with its real-world targets |
 | `npm run bridge -- --adapter ehealth --days 14` | Run the town against a real app through its adapter and write a results report (see below) |
+| `npm run compare -- before.json after.json` | Compare two runs (e.g. two app versions): what got better or worse ([docs/before-after.md](docs/before-after.md)) |
 | `npm run new-test -- --app ../my-app --name "My app"` | Write a starter test (journeys) for any web app, see below |
 | `npm run build` | Type check and build a static site into `dist/` |
 

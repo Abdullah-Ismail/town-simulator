@@ -17,7 +17,9 @@
  * Any other `--name value` pairs are passed to the adapter.
  * Writes results/<adapter>-<time>.html and .json.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { compareHtml, compareReports } from '../src/integration/compare';
 import { pathToFileURL } from 'node:url';
 import { ADAPTERS } from '../src/adapters';
 import type { AppAdapter } from '../src/integration/adapter';
@@ -42,7 +44,7 @@ if (args.list || (!args.adapter && !args['adapter-file'])) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--start YYYY-MM-DD] [--strict-order] [--out <folder>]');
+  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq] [--start YYYY-MM-DD] [--strict-order] [--compare-to <before.json>] [--out <folder>]');
   process.exit(args.list ? 0 : 1);
 }
 
@@ -59,7 +61,7 @@ async function loadAdapter(): Promise<AppAdapter> {
   return make();
 }
 
-const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, ...rest } = args;
+const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, ...rest } = args;
 loadAdapter()
   .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, start, strictOrder: strict === 'true', adapterFile, outDir: out, options: rest }))
   .then(({ report, files }) => {
@@ -73,6 +75,15 @@ loadAdapter()
     console.log(`\nResult fingerprint: ${report.fingerprint}`);
     console.log(`Repeat this run:    ${report.run.repeatCommand}`);
     console.log(`\nReport: ${files[0]}`);
+    if (compareTo) {
+      const before = JSON.parse(readFileSync(compareTo, 'utf8'));
+      const c = compareReports(before, report);
+      const file = files[0].replace(/\.html$/, '-compare.html');
+      writeFileSync(file, compareHtml(c, report.run.adapterName));
+      console.log(`\nCompared with ${compareTo}:`);
+      for (const s of c.summary) console.log(`  - ${s}`);
+      console.log(`Comparison: ${file}`);
+    }
   })
   .catch((err) => {
     console.error(err instanceof Error ? err.message : err);

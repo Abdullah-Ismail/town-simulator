@@ -7,6 +7,9 @@
  * has something to find:
  *   - checkout crashes (HTTP 500) when the basket is worth more than 40.00;
  *   - fresh bread runs out and is never restocked.
+ *
+ * FIXED=checkout starts "version 2", with the checkout bug fixed, for trying
+ * before/after comparisons (npm run compare).
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -110,7 +113,7 @@ const server = createServer(async (req, res) => {
     if (!cart.length) return send(res, 400, { error: 'Your basket is empty' });
     const total = cartTotal(cart);
     // Deliberate bug: the "big basket discount" code divides by an unset value.
-    if (total > 40) return send(res, 500, { error: 'Internal error: discount rate undefined' });
+    if (total > 40 && process.env.FIXED !== 'checkout') return send(res, 500, { error: 'Internal error: discount rate undefined' });
     for (const l of cart) PRODUCTS.find((p) => p.id === l.productId).stock -= l.qty;
     const order = { id: randomUUID().slice(0, 8), items: cart, total, at: new Date().toISOString() };
     orders.set(email, [...(orders.get(email) ?? []), order]);
