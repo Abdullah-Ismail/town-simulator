@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building } from '../sim/types';
 import type { SimController } from '../controller';
+import { notableNow, thoughtOf } from '../ui/thoughts';
+import { Bubbles, type BubbleSpec } from './bubbles';
 import { AGE_COLORS, BUILDING_COLORS, ROOFS, TILE } from './palette';
 
 /** Draws the town and residents; all state lives in the sim World. */
@@ -12,6 +14,7 @@ export class TownScene extends Phaser.Scene {
   private windows!: Phaser.GameObjects.Graphics;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
+  private bubbles!: Bubbles;
 
   constructor() {
     super('town');
@@ -30,6 +33,7 @@ export class TownScene extends Phaser.Scene {
     this.night = this.add.rectangle(0, 0, W, H, 0x0b1a3a, 0).setOrigin(0, 0);
     this.windows = this.add.graphics();
     this.people = this.add.graphics();
+    this.bubbles = new Bubbles(this);
 
     const cam = this.cameras.main;
     cam.setBounds(-W * 0.25, -H * 0.25, W * 1.5, H * 1.5);
@@ -220,6 +224,19 @@ export class TownScene extends Phaser.Scene {
         if (this.ctl.follow) this.cameras.main.centerOn(px, py);
       }
     }
+    const specs: BubbleSpec[] = [];
+    if (sel?.kind === 'resident') {
+      const r = world.residents[sel.id];
+      const t = thoughtOf(r, world, world.bus.history);
+      specs.push({ id: r.id, x: r.pos.x * TILE, y: r.pos.y * TILE - 10, text: t.text, selected: true, notable: t.notable });
+    }
+    if (this.ctl.bubbles)
+      for (const n of notableNow(world)) {
+        if (sel?.kind === 'resident' && n.residentId === sel.id) continue;
+        const r = world.residents[n.residentId];
+        specs.push({ id: r.id, x: r.pos.x * TILE, y: r.pos.y * TILE - 8, text: `${r.firstName}: ${n.text}`, selected: false, notable: true });
+      }
+    this.bubbles.show(specs, this.cameras.main.zoom);
     if (sel?.kind === 'building') {
       const b = world.map.get(sel.id);
       g.lineStyle(3, 0xffffff, 0.9).strokeRect(b.x * TILE - 2, b.y * TILE - 2, b.w * TILE + 4, b.h * TILE + 4);

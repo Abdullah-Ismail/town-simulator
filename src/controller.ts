@@ -7,6 +7,8 @@ export class SimController {
   speed = 15; // sim minutes per real second
   selected: Selection = null;
   follow = false;
+  /** Speech bubbles over residents with something notable to say (the selected one always has one). */
+  bubbles = true;
   private tickListeners = new Set<() => void>();
   private selectListeners = new Set<() => void>();
 
