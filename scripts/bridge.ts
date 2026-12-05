@@ -63,6 +63,11 @@ const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile,
 loadAdapter()
   .then((adapter) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile, url, start, strictOrder: strict === 'true', adapterFile, outDir: out, options: rest }))
   .then(({ report, files }) => {
+    console.log(`\nScore: ${report.score.score}/100 (${report.score.grade})${report.score.cappedBy ? `, held down because ${report.score.cappedBy}` : ''}\n  ` + report.score.parts.map((p) => `${p.name} ${p.score}`).join(', '));
+    if (report.score.problems.length) {
+      console.log('Fix these first:');
+      report.score.problems.forEach((p, i) => console.log(`  ${i + 1}. ${p.what}`));
+    }
     console.log('\nWhat stood out:');
     for (const f of report.findings) console.log(`  - ${f}`);
     console.log(`\nResult fingerprint: ${report.fingerprint}`);

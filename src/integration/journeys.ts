@@ -401,6 +401,9 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       const described = rs.filter((r) => r.description);
       return {
         findings,
+        tasks: rs
+          .filter((r) => r.started - r.skipped > 0)
+          .map((r) => ({ name: r.name, tried: r.started - r.skipped, finished: r.finished, stuckAt: r.stuckAt[0]?.step, topError: r.stuckAt[0]?.topError, failures: r.stuckAt.map((x) => ({ step: x.step, count: x.count, error: x.topError })) })),
         sections: [
           {
             title: 'Journeys',
