@@ -169,6 +169,10 @@ No survey data was used for these; they reflect common practice and should be ch
 
 Used by app tests to find residents an app's languages leave out (`languages` in an app test). Not calibrated: Babil is overwhelmingly Arabic-speaking, so about 97% read Arabic only or Arabic plus English and about 3% read Kurdish and Arabic. Reading English is commoner among younger and more tech-savvy residents (about 25% of teenagers, up to about 50% of tech-savvy adults under 40, about 5% over 60). Replace with survey data when available.
 
+## Income (assumption)
+
+Used by app tests for budgets (`details.budget` for shoppers). Monthly personal income by occupation, in IQD: doctor 2,000,000; police 900,000; nurse 800,000; teacher and office 750,000; shop, trainer and retired (pension) 500,000; barista 400,000; homemakers, students and the unemployed none of their own. Anchored to an average monthly wage of about $567, roughly 740,000 IQD ([Shafaq News](https://shafaq.com/en/Economy/Iraq-s-567-monthly-wage-trails-living-costs-nearly-threefold)), and the 350,000 IQD minimum wage. Not calibrated by occupation; replace with COSIT survey data when available.
+
 ## What is not modelled yet
 
 - Summer working hours and heat-related illness (heat stress is a real summer burden in Iraq).

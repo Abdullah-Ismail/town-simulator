@@ -95,7 +95,7 @@ describe('sample shop, end to end', () => {
     for (const port of [4191, 4192]) {
       await startShop(port);
       // A fixed start date and strict order: the same story on any day the test runs.
-      const { report } = await runAdapter(makeShopAdapter(kit), { days: 3, seed: 42, start: '2027-01-04', strictOrder: true, url: `http://127.0.0.1:${port}`, outDir: mkdtempSync(join(tmpdir(), 'town-')), log: () => {} });
+      const { report } = await runAdapter(makeShopAdapter(kit), { days: 4, seed: 42, start: '2027-01-04', strictOrder: true, url: `http://127.0.0.1:${port}`, outDir: mkdtempSync(join(tmpdir(), 'town-')), log: () => {} });
       server!.kill();
       runs.push(report);
     }

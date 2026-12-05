@@ -53,6 +53,12 @@ export interface TownProfile {
    * Default: everyone reads English.
    */
   languages?(age: number, techSavvy: number): readonly (readonly [string[], number])[];
+  /**
+   * Money, for app tests that need budgets (shops, bills, fares). Monthly
+   * personal income by occupation, in the profile's currency. Default: the
+   * generic town's US-dollar bands.
+   */
+  money?: { currency: string; monthlyIncome(occupation: Occupation, age: number): number };
 }
 
 export type Member = { age: number; sex: 'F' | 'M' };

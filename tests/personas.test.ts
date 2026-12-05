@@ -88,3 +88,47 @@ describe('realistic behaviour in journeys', () => {
     expect(report.findings.join(' ')).toMatch(/not offered in a language they read/);
   });
 });
+
+describe('user groups', () => {
+  it('give residents groups and seeded details, and only group members adopt', async () => {
+    const { USER_TYPES, membership, townInfo, staff } = await import('../src/integration/usertypes');
+    const w = new World({ seed: 5, profile: 'iraq' });
+    const town = townInfo(w.residents, w.profile);
+    const types = [USER_TYPES.shopper, USER_TYPES.student, USER_TYPES.parent, USER_TYPES.patient, staff('doctor', 'nurse')];
+    const ms = w.residents.map((r) => membership(r, types, town, 5));
+    expect(ms).toEqual(w.residents.map((r) => membership(r, types, town, 5)));
+    const shopper = ms.find((m) => m.types.includes('shopper'))!;
+    expect(shopper.details.currency).toBe('IQD');
+    expect(Number(shopper.details.budget) % 1000).toBe(0);
+    for (const [i, r] of w.residents.entries()) {
+      if (r.occupation === 'student') expect(ms[i].types).toContain('student');
+      if (ms[i].types.includes('parent')) expect((ms[i].details.childrenAges as number[]).length).toBeGreaterThan(0);
+      if (r.occupation === 'doctor') expect(ms[i].details.role).toBe('doctor');
+    }
+  });
+
+  it('targets journeys at groups and reports each group', async () => {
+    const { USER_TYPES } = await import('../src/integration/usertypes');
+    const seen = new Map<string, Set<string>>();
+    const fetchImpl: FetchLike = async (url) => (url.endsWith('/login') ? json(200, { token: 't' }) : json(200, {}));
+    const adapter = defineAppTest({
+      id: 'school',
+      name: 'School app',
+      description: 'test',
+      defaultUrl: 'http://app',
+      http: { loginPath: '/login', auth: 'bearer', fetch: fetchImpl },
+      eligible: (r) => r.age >= 6,
+      users: [USER_TYPES.student, USER_TYPES.parent],
+      journeys: [
+        { name: 'Homework', for: ['student'], perDay: 2, async run(a) { seen.set('Homework', (seen.get('Homework') ?? new Set()).add(a.types.join())); await a.step('Open', () => a.session.get('/hw', '/hw')); expect(a.details.level).toBeDefined(); } },
+        { name: 'Check grades', for: ['parent'], perDay: 2, async run(a) { expect(a.is('parent')).toBe(true); await a.step('Open', () => a.session.get('/grades', '/grades')); } },
+      ],
+    });
+    const { report } = await runAdapter(adapter, { days: 2, seed: 8, start: '2027-01-04', strictOrder: true, outDir: out(), log: () => {} });
+    for (const t of seen.get('Homework')!) expect(t).toContain('student');
+    const f = (report.adapter.data as { users: UserFeelings }).users;
+    expect(f.byGroup.map((g) => g.label)).toEqual(['Students', 'Parents']);
+    expect(f.byGroup.every((g) => g.users > 0 && g.tries > 0)).toBe(true);
+    expect(() => defineAppTest({ id: 'x', name: 'x', description: 'x', defaultUrl: 'x', journeys: [{ name: 'J', for: ['driver'], async run() {} }] })).toThrow(/not in the test's users/);
+  });
+});

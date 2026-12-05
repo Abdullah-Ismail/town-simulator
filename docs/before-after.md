@@ -35,4 +35,4 @@ FIXED=checkout node examples/sample-shop/server.mjs
 npm run bridge -- --adapter-file examples/sample-shop/town-test/adapter.ts --days 3 --start 2027-01-04 --strict-order --compare-to results/corner-shop-<time>.json
 ```
 
-The checkout fix works ("Weekly shop" 54% → 88%), but the score drops (74 → 49). Now that big baskets go through, bread sells out sooner, and "Quick bread run" falls from 82% to 41%. That is the shop's second bug (bread is never restocked) getting worse. A comparison is how you catch a fix that moves the problem somewhere else.
+The checkout fix works ("Weekly shop" 71% → 82%), but the score does not move (74 → 74). Now that big baskets go through, bread sells out sooner, and "Quick bread run" falls from 86% to 52%. That is the shop's second bug (bread is never restocked) getting worse. A comparison is how you catch a fix that moves the problem somewhere else. (Exact numbers depend on the simulator version.)

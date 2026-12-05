@@ -18,6 +18,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Realistic users**: journey tests give residents a user style (impatient, low-tech, careful, everyday) and languages; reports show ratings, who gave up and who was left out by language. `--behaviour simple` turns it off.
 
+- **User groups**: `users: [USER_TYPES.shopper, ...]` picks who an app is for; each resident gets details (budget, level, children, vehicle...), and reports compare groups. Income figures per profile (USD generic, IQD Iraq).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)
