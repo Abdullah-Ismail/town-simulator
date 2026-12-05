@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { World } from '../sim/world';
 import type { AdapterContext, AppAdapter } from './adapter';
 import { ApiClient } from './http';
+import { Rng } from '../sim/rng';
+import { activeStress } from './scenarios';
 import { buildRunReport, runReportHtml, type RunReport } from './report';
 
 /** YYYY-MM-DD in local time. */
@@ -26,6 +28,8 @@ export function repeatCommand(adapter: AppAdapter, opts: RunOptions, baseDate: D
   if (opts.profile) parts.push(`--profile ${opts.profile}`);
   if (opts.url) parts.push(`--url ${opts.url}`);
   if (opts.strictOrder) parts.push('--strict-order');
+  if (opts.scenario) parts.push(`--scenario ${opts.scenario}`);
+  if (opts.scenario && opts.stressDay) parts.push(`--stress-day ${opts.stressDay}`);
   for (const [k, v] of Object.entries(opts.options ?? {})) parts.push(v === 'true' ? `--${k}` : `--${k} ${/\s/.test(v) ? `"${v}"` : v}`);
   return parts.join(' ');
 }
@@ -44,6 +48,10 @@ export interface RunOptions {
   start?: string;
   /** Send residents' requests one at a time, in a fixed order (slower, fully repeatable). */
   strictOrder?: boolean;
+  /** Stress scenarios, comma-separated ids (see scenarios.ts), e.g. "rush,bad-internet". */
+  scenario?: string;
+  /** Day the stress happens on (default 2, or 1 for a one-day run). */
+  stressDay?: number;
   outDir?: string;
   /** Path of the adapter file, when it came from --adapter-file (for the repeat command). */
   adapterFile?: string;
@@ -78,8 +86,15 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
     options: opts.options ?? {},
     baseDate,
     strictOrder: opts.strictOrder ?? false,
+    stress: activeStress(opts.scenario, opts.days, opts.stressDay, adapter.scenarios),
     log,
   };
+  ctx.client.clock = () => world.clock.minute;
+  const network = ctx.stress?.scenarios.find((s) => s.network)?.network;
+  if (network) {
+    ctx.client.network = network;
+    ctx.client.networkRng = new Rng(opts.seed * 7919 + 17);
+  }
 
   await adapter.connect(ctx);
   const plugin = adapter.plugin(ctx);
@@ -87,7 +102,9 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
   const eligible = ctx.world.residents.filter((r) => adapter.isEligible?.(r) ?? true);
   const appUsers = ctx.world.residents.filter((r) => r.apps.includes(plugin.id)).length;
   log(`${adapter.name} at ${ctx.client.baseUrl}: ${eligible.length} residents could use it, ${appUsers} do. Sim day 1 = ${ctx.baseDate.toDateString()}`);
-  log(`Town profile: ${world.profile.name}\n`);
+  log(`Town profile: ${world.profile.name}`);
+  for (const line of ctx.stress?.describe() ?? []) log(`Stress: ${line}`);
+  log('');
 
   await adapter.beforeRun?.(ctx);
   for (let d = 0; d < opts.days; d++) {
@@ -121,6 +138,7 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
       start: localDate(baseDate),
       strictOrder: ctx.strictOrder,
       repeatCommand: repeatCommand(adapter, opts, baseDate),
+      scenarios: ctx.stress?.describe(),
       healthOutcomes: adapter.healthOutcomes ?? true,
     },
     calls: ctx.client.calls,
@@ -128,6 +146,7 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
     eligible,
     appId: plugin.id,
     adapter: adapter.report(ctx),
+    stress: ctx.stress,
   });
 
   const outDir = opts.outDir ?? 'results';

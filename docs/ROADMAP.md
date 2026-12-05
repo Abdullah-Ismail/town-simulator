@@ -9,7 +9,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 - [x] **3. Before/after reports.** `--compare-to <before.json>` on the bridge, or `npm run compare -- a.json b.json`: scores, tasks, problems and routes side by side, marked better or worse, with a warning when the runs are not comparable. See [before-after.md](before-after.md).
 - [x] **4. Residents who act like real users.** Four kinds of user (everyday, impatient, not good with technology, patient and careful) with their own patience, retries, double taps, slips and giving up; languages they read (Arabic in the Iraq town); a star rating, complaints and success per kind of user in every journey report. See [realistic-users.md](realistic-users.md).
 - [x] **5. Resident types for each kind of app.** Ready-made user groups (shoppers with budgets, students, learners, patients, parents, drivers, customers, staff) with seeded details, journeys aimed at groups with `for`, and a per-group table in the report. See [user-groups.md](user-groups.md).
-- [ ] **6. Stress scenarios.** A sale rush, a holiday, exam week, bad internet, or 10 times the usual users.
+- [x] **6. Stress scenarios.** `--scenario rush | holiday | exam-week | load-10x | bad-internet` (combinable, `--stress-day N`); the report compares the stress window with the rest of the run. See [stress-scenarios.md](stress-scenarios.md).
 
 ## Making it look better
 

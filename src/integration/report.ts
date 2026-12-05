@@ -26,6 +26,24 @@ export interface RunInfo {
   strictOrder?: boolean;
   /** Command that repeats this run. */
   repeatCommand?: string;
+  /** Stress scenarios that were on, one plain line each. */
+  scenarios?: string[];
+}
+
+/** How the app did inside the stress window compared with the rest of the run. */
+export interface StressPhase {
+  calls: number;
+  errors: number;
+  p95: number;
+  tries: number;
+  worked: number;
+}
+export interface StressReport {
+  scenarios: string[];
+  /** False when the stress lasts the whole run, so there is nothing to compare with. */
+  hasWindow: boolean;
+  during: StressPhase;
+  otherwise: StressPhase;
 }
 
 export interface GroupOutcome {
@@ -56,6 +74,8 @@ export interface RunReport {
   /** 0-100 score with its parts and the biggest problems (see score.ts). Not part of the fingerprint: speed varies. */
   score: RunScore;
   findings: string[];
+  /** Present when stress scenarios were on. */
+  stress?: StressReport;
   outcomes: { appUsers: GroupOutcome; nonUsers: GroupOutcome };
   api: { calls: number; errors: number; byRoute: RouteHealth[] };
   adapter: AdapterReport;
@@ -149,6 +169,7 @@ export function buildRunReport(args: {
   eligible: readonly Resident[];
   appId: string;
   adapter: AdapterReport;
+  stress?: import('./scenarios').ActiveStress;
 }): RunReport {
   const hours = sickHours(args.events);
   const users = args.eligible.filter((r) => r.apps.includes(args.appId));
@@ -168,7 +189,42 @@ export function buildRunReport(args: {
   }
   const slow = api.byRoute.filter((x) => x.calls >= 5 && x.p95 > 1000).slice(0, 3);
   if (slow.length) findings.push(`Slow: ${slow.map((x) => `${x.route} (95% under ${(x.p95 / 1000).toFixed(1)} s)`).join('; ')}.`);
-  return { run: args.run, fingerprint: runFingerprint(args.events, api), score: scoreRun(args.adapter.tasks, args.calls), findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
+  const stress = args.stress ? stressReport(args.stress, args.calls, args.adapter.timeline ?? []) : undefined;
+  if (stress) findings.unshift(...stressFindings(stress));
+  return { run: args.run, stress, fingerprint: runFingerprint(args.events, api), score: scoreRun(args.adapter.tasks, args.calls), findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
+}
+
+export function stressReport(s: import('./scenarios').ActiveStress, calls: readonly CallRecord[], timeline: readonly { at: number; ok: boolean }[]): StressReport {
+  const inside = (at: number) => s.inWindow(Math.floor(at / 1440) + 1, Math.floor((at % 1440) / 60));
+  const phase = (pick: (at: number) => boolean): StressPhase => {
+    const cs = calls.filter((c) => c.at !== undefined && pick(c.at));
+    const ts = timeline.filter((t) => pick(t.at));
+    return {
+      calls: cs.length,
+      errors: cs.filter((c) => !c.ok).length,
+      p95: quantile(cs.map((c) => c.ms).sort((a, b) => a - b), 0.95),
+      tries: ts.length,
+      worked: ts.filter((t) => t.ok).length,
+    };
+  };
+  const during = phase(inside);
+  const otherwise = phase((at) => !inside(at));
+  return { scenarios: s.describe(), hasWindow: otherwise.calls + otherwise.tries > 0, during, otherwise };
+}
+
+const dur = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+const rate = (worked: number, tries: number) => (tries ? Math.round((worked / tries) * 100) : 100);
+
+export function stressFindings(s: StressReport): string[] {
+  const d = s.during;
+  const o = s.otherwise;
+  const errPct = (p: StressPhase) => (p.calls ? Math.round((p.errors / p.calls) * 1000) / 10 : 0);
+  if (!s.hasWindow)
+    return [`Under stress for the whole run (${s.scenarios.map((x) => x.split(':')[0]).join(', ')}): ${rate(d.worked, d.tries)}% of tries worked, ${errPct(d)}% of calls failed, 95% of answers within ${dur(d.p95)}.`];
+  return [
+    `During the stress (${s.scenarios.map((x) => x.split(':')[0]).join(', ')}): ${rate(d.worked, d.tries)}% of tries worked against ${rate(o.worked, o.tries)}% otherwise; ` +
+      `${errPct(d)}% of calls failed against ${errPct(o)}%; 95% of answers within ${dur(d.p95)} against ${dur(o.p95)}. Calls: ${d.calls} during, ${o.calls} otherwise.`,
+  ];
 }
 
 // ------------------------------------------------------------------ HTML
@@ -196,8 +252,20 @@ export function runReportHtml(r: RunReport): string {
 </section>
 ${sc.problems.length ? `<h2>Fix these first</h2><ol>${sc.problems.map((p) => `<li>${esc(p.what)}</li>`).join('')}</ol>` : '<p>No problems found in this run.</p>'}
 ${r.adapter.tasks?.length ? `<h2>Tasks</h2>${htmlTable(['Task', 'Tried', 'Worked', 'Success', 'Where it failed', 'Most common error'], r.adapter.tasks.map((t) => [t.name, t.tried, t.finished, t.tried ? `${Math.round((t.finished / t.tried) * 100)}%` : '–', t.stuckAt ?? '', t.topError ?? '']))}` : ''}`;
+  const st = r.stress;
+  const stressHtml = st
+    ? `<h2>Stress test</h2><ul>${st.scenarios.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` +
+      htmlTable(
+        ['', 'Tries', 'Worked', 'Success', 'API calls', 'Failed calls', '95% of answers within'],
+        [
+          [st.hasWindow ? 'During the stress' : 'Whole run', st.during.tries, st.during.worked, `${rate(st.during.worked, st.during.tries)}%`, st.during.calls, st.during.errors, dur(st.during.p95)],
+          ...(st.hasWindow ? [['Rest of the run', st.otherwise.tries, st.otherwise.worked, `${rate(st.otherwise.worked, st.otherwise.tries)}%`, st.otherwise.calls, st.otherwise.errors, dur(st.otherwise.p95)]] : []),
+        ],
+      )
+    : '';
   const sections = [
     scoreCard,
+    stressHtml,
     `<h2>What stood out</h2><ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     ...r.adapter.sections.map((s) => `<h2>${esc(s.title)}</h2>${s.html}`),
     r.run.healthOutcomes === false

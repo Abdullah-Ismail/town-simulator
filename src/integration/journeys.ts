@@ -259,6 +259,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   const people = new Map<number, { tries: number; failed: number; complaint?: string }>();
   const quit = new Set<number>();
   const leftOut = new Map<string, number>();
+  const timeline: { at: number; ok: boolean }[] = [];
   const counters = { retries: 0, retriesThatWorked: 0, doubleTaps: 0, doubleTapsBothAccepted: 0, waitedTooLong: 0 };
   const styleOf = (ctx: AdapterContext, r: Readonly<Resident>) => {
     let st = styles.get(r.id);
@@ -281,6 +282,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
 
   const start = (ctx: AdapterContext, sessions: SessionPool, r: Readonly<Resident>, j: Journey) => {
     const n = ++runs;
+    const startedAt = ctx.world.clock.minute;
     const t = tallies.get(j.name)!;
     t.residents.add(r.id);
     t.started++;
@@ -342,6 +344,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
             if (res.ok || !RETRYABLE(res.status) || attempt >= style.retries) break;
             counters.retries++;
           }
+          ms = Math.max(ms, res.ms ?? 0);
           if (res.ok && ms > style.patienceMs) {
             counters.waitedTooLong++;
             mark(name, false);
@@ -380,6 +383,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       try {
         await j.run(actor);
         person.tries++;
+        timeline.push({ at: startedAt, ok: true });
         t.finished++;
         t.ms += performance.now() - t0;
         let d = done.get(r.id);
@@ -395,6 +399,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         const reason = err instanceof StepFailed ? err.reason : err instanceof Error ? err.message : String(err);
         person.tries++;
         person.failed++;
+        timeline.push({ at: startedAt, ok: false });
         person.complaint ??= `${j.name}: stuck at "${step}" (${reason})`;
         if (person.failed >= style.giveUpAfter && !quit.has(r.id)) {
           quit.add(r.id);
@@ -616,9 +621,13 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
                 start(ctx, sessions, r, j);
               } else if (j.perDay) {
                 // Spread perDay over the hours it can happen in. With `during`
-                // we assume about two matching hours a day.
+                // we assume about two matching hours a day. Stress scenarios
+                // multiply it; above 1 a resident may start it more than once.
                 const window = j.during ? 2 : Math.max(1, to - from);
-                if (api.rng.chance(Math.min(1, j.perDay / window))) start(ctx, sessions, r, j);
+                const load = ctx.stress ? ctx.stress.load({ day: Math.floor(api.now / 1440) + 1, hour, resident: r, groups: memberOf(ctx, r).types }) : 1;
+                const p = (j.perDay * load) / window;
+                const times = Math.floor(p) + (api.rng.chance(p - Math.floor(p)) ? 1 : 0);
+                for (let k = 0; k < times; k++) start(ctx, sessions, r, j);
               }
             }
           }
@@ -680,6 +689,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           feelingsSection(felt),
           { title: 'Every step', html: htmlTable(['Journey', 'Step', 'Worked', 'Failed'], stepRows) },
         ],
+        timeline,
         data: { journeys: rs, adapterBugs, users: felt },
       };
     },
