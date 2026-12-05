@@ -14,7 +14,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 ## Making it look better
 
 - [x] **7. A 2.5D isometric town.** Now the default view (`src/render/IsoScene.ts`): buildings with height, lit and shaded walls, pitched roofs on homes, windows that light up at night where people are awake, trees, residents walking in front of and behind buildings, and head counts on public buildings. `?view=flat` or "Show flat map" for the old view.
-- [ ] **8. Follow a resident.** Click anyone to see their day and what they are doing in the app, with speech bubbles.
+- [x] **8. Follow a resident.** Click anyone: a speech bubble says what they are doing in their own words ("Heading to FreshMart", "Using symptom-checker: recommends clinic"), and the inspector shows "Today so far", their day as a story, next to the plan. Bubbles also pop up over anyone doing something notable (toggle "Speech bubbles"). Works in both views.
 - [ ] **9. A live dashboard beside the map.** Charts and heatmaps of activity and errors.
 - [ ] **10. Replay.** Scrub back through a finished run like a video and jump to the moment something failed.
 - [ ] **11. Day, night and weather.** Smooth sunsets, lights in windows, rain and dust storms.

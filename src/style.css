@@ -70,3 +70,9 @@ select { background: var(--card); color: var(--text); border: 1px solid #2c3a4b;
   #panel { border-left: none; border-top: 1px solid #263241; padding: 12px 16px; }
 }
 button.link { background: none; border: none; padding: 0; margin-inline-start: 4px; color: var(--accent, #4cc9f0); font: inherit; cursor: pointer; text-decoration: underline; }
+.saying { background: #fff8e1; color: #1b2430; border-radius: 10px; padding: 6px 10px; margin: 6px 0; font-size: 13px; position: relative; }
+.saying::before { content: ''; position: absolute; inset-inline-start: 14px; top: -6px; border: 6px solid transparent; border-top: 0; border-bottom-color: #fff8e1; }
+.story li.app { border-inline-start: 3px solid var(--accent); }
+.story li.health { border-inline-start: 3px solid #e63946; }
+.story li.care { border-inline-start: 3px solid #e9c46a; }
+label.toggle { display: inline-flex; gap: 4px; align-items: center; margin-inline-start: 4px; cursor: pointer; }

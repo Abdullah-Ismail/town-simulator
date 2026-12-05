@@ -24,6 +24,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **2.5D town**: the browser town is isometric by default (`?view=flat` for the top-down map).
 
+- **Follow a resident**: speech bubbles and a "Today so far" story in the inspector (`src/ui/thoughts.ts`, `src/render/bubbles.ts`).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

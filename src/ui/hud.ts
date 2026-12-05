@@ -5,6 +5,7 @@ import type { Activity, Resident } from '../sim/types';
 import type { SimController } from '../controller';
 import { AGE_COLORS, toCss } from '../render/palette';
 import { ACTIVITY_LABELS, OCCUPATION_LABELS, categoryOf, describeEvent, fullName, type EventCategory } from './describe';
+import { dayStory, eventThought, thoughtOf } from './thoughts';
 
 const SPEEDS = [1, 5, 15, 60, 240];
 const MAX_LOG = 250;
@@ -54,6 +55,7 @@ export class Hud {
           ${SPEEDS.map((s) => `<button data-speed="${s}">${s}×</button>`).join('')}
         </div>
         <div class="hint">Speed is sim minutes per second. Scroll to zoom, drag to pan, click a resident or building.
+          <label class="toggle"><input type="checkbox" id="bubbles" ${this.ctl.bubbles ? 'checked' : ''}> Speech bubbles</label>
           <button id="view-toggle" class="link" title="Switch between the 2.5D town and the flat map">${new URLSearchParams(location.search).get('view') === 'flat' ? 'Show 2.5D town' : 'Show flat map'}</button></div>
       </section>
       <section>
@@ -80,6 +82,9 @@ export class Hud {
   }
 
   private bind(): void {
+    this.root.querySelector<HTMLInputElement>('#bubbles')?.addEventListener('change', (e) => {
+      this.ctl.bubbles = (e.target as HTMLInputElement).checked;
+    });
     this.root.querySelector('#view-toggle')?.addEventListener('click', () => {
       const params = new URLSearchParams(location.search);
       if (params.get('view') === 'flat') params.delete('view');
@@ -227,6 +232,7 @@ export class Hud {
         <button data-follow class="${this.ctl.follow ? 'active' : ''}">${this.ctl.follow ? 'Following' : 'Follow'}</button>
       </div>
       <p><b>${ACTIVITY_LABELS[r.activity]}</b> · ${esc(where)}</p>
+      <p class="saying">“${esc(thoughtOf(r, w, w.bus.history).text)}”</p>
       ${illness}
       ${bar('Health', r.needs.health, '#2a9d8f')}
       ${bar('Energy', r.needs.energy, '#e9c46a')}
@@ -234,7 +240,20 @@ export class Hud {
       ${bar('Fitness', r.needs.fitness, '#4cc9f0')}
       <p class="muted small">Home: ${esc(w.map.get(r.homeId).name)}${r.chronic.length ? ` · Conditions: ${r.chronic.join(', ')}` : ''}${r.apps.length ? ` · Apps: ${r.apps.join(', ')}` : ''}<br>
       Clinic visits ${r.stats.clinicVisits} · Hospital stays ${r.stats.hospitalStays} · Illnesses ${r.stats.illnesses}</p>
+      <details open><summary>Today so far</summary><ol class="plan story">${this.storyHtml(r)}</ol></details>
       <details open><summary>Today's plan</summary><ol class="plan">${plan}</ol></details>`;
+  }
+
+  /** This resident's day in their own words: what happened to them since midnight. */
+  private storyHtml(r: Resident): string {
+    const w = this.ctl.world;
+    const events = dayStory(r, w);
+    const lines = events
+      .map((e) => ({ e, text: eventThought(e, w) }))
+      .filter((x) => x.text)
+      .slice(-12)
+      .map((x) => `<li class="${categoryOf(x.e)}"><span>${formatMinuteOfDay(x.e.time % 1440)}</span>${esc(x.text!)}</li>`);
+    return lines.length ? lines.join('') : '<li class="muted">Nothing out of the ordinary yet today.</li>';
   }
 
   private buildingHtml(id: number): string {

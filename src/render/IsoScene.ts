@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { hash01 } from '../sim/rng';
 import type { Building, BuildingKind, Resident } from '../sim/types';
 import type { SimController } from '../controller';
+import { notableNow, thoughtOf } from '../ui/thoughts';
+import { Bubbles, type BubbleSpec } from './bubbles';
 import { AGE_COLORS, BUILDING_COLORS, ROOFS } from './palette';
 
 /**
@@ -58,6 +60,8 @@ interface BuildingView {
   outline: Phaser.Geom.Polygon;
   lit: Phaser.GameObjects.Graphics;
   top: number;
+  /** Screen point above the roof, for bubbles of people inside. */
+  roof: { x: number; y: number };
 }
 
 export class IsoScene extends Phaser.Scene {
@@ -71,6 +75,7 @@ export class IsoScene extends Phaser.Scene {
   private selection!: Phaser.GameObjects.Graphics;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragged = false;
+  private bubbles!: Bubbles;
 
   constructor() {
     super('iso');
@@ -88,6 +93,7 @@ export class IsoScene extends Phaser.Scene {
     const sorted = [...map.buildings].sort((a, b) => a.x + a.w / 2 + a.y + a.h / 2 - (b.x + b.w / 2 + b.y + b.h / 2));
     sorted.forEach((b, i) => this.views.push(this.drawBuilding(b, 10 + i * 2)));
     this.selection = this.add.graphics().setDepth(19_000);
+    this.bubbles = new Bubbles(this);
     // Fixed to the screen and far larger than it, so zooming never uncovers an edge.
     this.night = this.add.rectangle(-50_000, -50_000, 100_000, 100_000, 0x0b1a3a, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(20_000);
 
@@ -204,7 +210,7 @@ export class IsoScene extends Phaser.Scene {
           .setResolution(3)
           .setDepth(18_000),
       );
-      return { b, depth, outline: this.outline(x0, y0, x1, y1, 0), lit, top };
+      return { b, depth, outline: this.outline(x0, y0, x1, y1, 0), lit, top, roof: iso(x0 + b.w / 2, y0 + b.h / 2, 30) };
     }
 
     // Plot (yard for homes, pavement for the rest), then the box inset from it.
@@ -251,7 +257,7 @@ export class IsoScene extends Phaser.Scene {
       this.labels.push(text);
       this.named.set(b.id, { text, count: 0 });
     }
-    return { b, depth, outline: this.outline(bx0, by0, bx1, by1, Z + (b.kind === 'home' ? 14 : 0)), lit, top };
+    return { b, depth, outline: this.outline(bx0, by0, bx1, by1, Z + (b.kind === 'home' ? 14 : 0)), lit, top, roof: { x: label.x, y: label.y - 16 } };
   }
 
   private outline(x0: number, y0: number, x1: number, y1: number, Z: number): Phaser.Geom.Polygon {
@@ -467,6 +473,8 @@ export class IsoScene extends Phaser.Scene {
       }
     }
 
+    this.drawBubbles(ps);
+
     this.selection.clear();
     if (sel?.kind === 'resident') {
       const r = world.residents[sel.id];
@@ -478,6 +486,40 @@ export class IsoScene extends Phaser.Scene {
       const v = this.views.find((x) => x.b.id === sel.id);
       if (v) this.selection.lineStyle(2.5, 0xffffff, 0.95).strokePoints(v.outline.points, true);
     }
+  }
+
+  /** Where a resident's bubble goes: over their head outside, over the roof when inside. */
+  private bubbleAnchor(r: Readonly<Resident>, ps: number): { x: number; y: number } {
+    if (this.visible(r)) {
+      const p = iso(r.pos.x, r.pos.y);
+      return { x: p.x, y: p.y - 16 * ps };
+    }
+    return this.views.find((v) => v.b.id === r.locationId)?.roof ?? iso(r.pos.x, r.pos.y);
+  }
+
+  private drawBubbles(ps: number): void {
+    const world = this.ctl.world;
+    const sel = this.ctl.selected;
+    const specs: BubbleSpec[] = [];
+    const used = new Set<string>();
+    if (sel?.kind === 'resident') {
+      const r = world.residents[sel.id];
+      const t = thoughtOf(r, world, world.bus.history);
+      const a = this.bubbleAnchor(r, ps);
+      specs.push({ id: r.id, ...a, text: t.text, selected: true, notable: t.notable });
+      used.add(`${Math.round(a.x / 40)},${Math.round(a.y / 30)}`);
+    }
+    if (this.ctl.bubbles)
+      for (const n of notableNow(world)) {
+        if (sel?.kind === 'resident' && n.residentId === sel.id) continue;
+        const r = world.residents[n.residentId];
+        const a = this.bubbleAnchor(r, ps);
+        const key = `${Math.round(a.x / 40)},${Math.round(a.y / 30)}`;
+        if (used.has(key)) continue; // one bubble per spot, so they never pile up
+        used.add(key);
+        specs.push({ id: r.id, ...a, text: `${r.firstName}: ${n.text}`, selected: false, notable: true });
+      }
+    this.bubbles.show(specs, this.cameras.main.zoom);
   }
 
   private pick(p: Phaser.Input.Pointer): void {
