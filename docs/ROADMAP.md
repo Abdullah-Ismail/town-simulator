@@ -5,7 +5,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 ## Making it more reliable
 
 - [x] **1. Repeatable runs.** Same settings, same result, so a bug can be checked again after it is fixed. `--start` fixes the calendar, `--strict-order` fixes the order requests reach the app, and every report ends with a *result fingerprint* and the exact command to repeat it. See [repeatable-runs.md](repeatable-runs.md).
-- [ ] **2. A clear report with a score.** One 0-100 score per run, plus where users got stuck, which errors happened and how many finished each task.
+- [x] **2. A clear report with a score.** Every report opens with a 0-100 score (tasks done 60%, no errors 25%, speed 15%), a grade in plain words, a "Fix these first" list and a task table. A task that often fails holds the score down. See [report-score.md](report-score.md).
 - [ ] **3. Before/after reports.** Test two versions of an app with the same run and see what got better or worse.
 - [ ] **4. Residents who act like real users.** Some are impatient, some are not good with technology, some read only Arabic, some retry, some give up and leave bad reviews.
 - [ ] **5. Resident types for each kind of app.** Shoppers with budgets, students, patients, drivers, customers and staff, chosen to fit what the app does.

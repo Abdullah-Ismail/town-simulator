@@ -2,6 +2,7 @@ import type { TimedEvent } from '../sim/events';
 import type { Resident } from '../sim/types';
 import type { AdapterReport } from './adapter';
 import type { CallRecord } from './http';
+import { scoreRun, type RunScore } from './score';
 
 /** Report sections every adapter run gets, whatever the app. */
 export interface RunInfo {
@@ -52,6 +53,8 @@ export interface RunReport {
    * same; see docs/repeatable-runs.md.
    */
   fingerprint: string;
+  /** 0-100 score with its parts and the biggest problems (see score.ts). Not part of the fingerprint: speed varies. */
+  score: RunScore;
   findings: string[];
   outcomes: { appUsers: GroupOutcome; nonUsers: GroupOutcome };
   api: { calls: number; errors: number; byRoute: RouteHealth[] };
@@ -165,7 +168,7 @@ export function buildRunReport(args: {
   }
   const slow = api.byRoute.filter((x) => x.calls >= 5 && x.p95 > 1000).slice(0, 3);
   if (slow.length) findings.push(`Slow: ${slow.map((x) => `${x.route} (95% under ${(x.p95 / 1000).toFixed(1)} s)`).join('; ')}.`);
-  return { run: args.run, fingerprint: runFingerprint(args.events, api), findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
+  return { run: args.run, fingerprint: runFingerprint(args.events, api), score: scoreRun(args.adapter.tasks, args.calls), findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
 }
 
 // ------------------------------------------------------------------ HTML
@@ -183,7 +186,18 @@ export function htmlTable(head: string[], rows: (string | number)[][]): string {
 export function runReportHtml(r: RunReport): string {
   const o = r.outcomes;
   const per100 = (g: GroupOutcome, n: number) => (g.illnesses ? fmt((n / g.illnesses) * 100) : '–');
+  const sc = r.score;
+  const tone = sc.score >= 90 ? 'good' : sc.score >= 75 ? 'ok' : sc.score >= 50 ? 'warn' : 'bad';
+  const scoreCard = `<section class="score ${tone}">
+  <div class="big"><span class="num">${esc(sc.score)}</span><span class="of">/100</span><div class="grade">${esc(sc.grade)}</div>${sc.cappedBy ? `<div class="cap">Held down because ${esc(sc.cappedBy)}</div>` : ''}</div>
+  <div class="parts">${sc.parts
+    .map((p) => `<div class="part"><div class="pname">${esc(p.name)} <span class="w">${esc(Math.round(p.weight * 100))}%</span></div><div class="bar"><i style="width:${esc(p.score)}%"></i></div><div class="pdetail">${esc(p.score)} · ${esc(p.detail)}</div></div>`)
+    .join('')}</div>
+</section>
+${sc.problems.length ? `<h2>Fix these first</h2><ol>${sc.problems.map((p) => `<li>${esc(p.what)}</li>`).join('')}</ol>` : '<p>No problems found in this run.</p>'}
+${r.adapter.tasks?.length ? `<h2>Tasks</h2>${htmlTable(['Task', 'Tried', 'Worked', 'Success', 'Where it failed', 'Most common error'], r.adapter.tasks.map((t) => [t.name, t.tried, t.finished, t.tried ? `${Math.round((t.finished / t.tried) * 100)}%` : '–', t.stuckAt ?? '', t.topError ?? '']))}` : ''}`;
   const sections = [
+    scoreCard,
     `<h2>What stood out</h2><ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     ...r.adapter.sections.map((s) => `<h2>${esc(s.title)}</h2>${s.html}`),
     r.run.healthOutcomes === false
@@ -221,6 +235,14 @@ th{font-weight:600;color:var(--muted)}
 li{margin:4px 0}
 pre{background:var(--card);border:1px solid var(--line);padding:8px 10px;overflow-x:auto;font-size:13px;white-space:pre-wrap}
 .fp{font-family:ui-monospace,monospace}
+.score{display:flex;gap:24px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-inline-start:6px solid var(--tone);padding:16px 20px;margin:20px 0 8px}
+.score.good{--tone:#2f8f5b}.score.ok{--tone:#7a9a2e}.score.warn{--tone:#c78a1c}.score.bad{--tone:#c2412d}
+.big{min-width:120px}.num{font-size:48px;font-weight:700;color:var(--tone);line-height:1}.of{color:var(--muted);margin-inline-start:4px}
+.grade{font-weight:600;margin-top:4px}.cap{color:var(--muted);font-size:12px;max-width:180px}
+.parts{flex:1;min-width:260px;display:grid;gap:10px}
+.pname{font-weight:600;font-size:14px}.w{color:var(--muted);font-weight:400;font-size:12px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:3px 0}.bar i{display:block;height:100%;background:var(--tone)}
+.pdetail{color:var(--muted);font-size:13px}
 </style></head><body><main>
 <h1>${esc(r.run.adapterName)} in the town</h1>
 <p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · fingerprint ${esc(r.fingerprint)} · ${esc(r.run.profileName)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·

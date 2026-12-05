@@ -34,9 +34,27 @@ export interface AdapterContext {
   log: (line: string) => void;
 }
 
+/** One thing users try to do with the app, and how often it worked. Feeds the run score. */
+export interface TaskResult {
+  /** Plain name, e.g. "Checkout" or "Book an appointment". */
+  name: string;
+  /** Times residents tried it (leave out tries skipped on purpose). */
+  tried: number;
+  /** Times it worked. */
+  finished: number;
+  /** Step where most failed tries stopped, if known. */
+  stuckAt?: string;
+  /** Most common error, if known. */
+  topError?: string;
+  /** Every place it failed, if known (step, times, most common error); shown as separate problems. */
+  failures?: { step: string; count: number; error: string }[];
+}
+
 export interface AdapterReport {
   /** Plain-language findings shown first. */
   findings: string[];
+  /** What users tried to do and how often it worked; the run score is built from these. */
+  tasks?: TaskResult[];
   /** Extra HTML sections (already escaped). */
   sections: { title: string; html: string }[];
   /** Raw data saved in the JSON output. */

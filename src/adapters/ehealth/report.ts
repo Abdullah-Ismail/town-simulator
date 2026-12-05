@@ -1,4 +1,4 @@
-import type { AdapterReport } from '../../integration/adapter';
+import type { AdapterReport, TaskResult } from '../../integration/adapter';
 import { countBy, htmlTable, quantile } from '../../integration/report';
 import type { CareNeed, EHealthMetrics, TriageRecord } from './plugin';
 
@@ -255,5 +255,22 @@ export function ehealthReport(m: EHealthMetrics, before: TownTotals | null, afte
       ),
     });
   }
-  return { findings: findings(s), sections, data: { summary: s, triage: m.triage, bookings: m.bookings, visits: m.visits } };
+  return { findings: findings(s), tasks: ehealthTasks(m, s), sections, data: { summary: s, triage: m.triage, bookings: m.bookings, visits: m.visits } };
+}
+
+const topKey = (counts: Record<string, number>) => Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+/** What residents and sim doctors tried to do in the app, for the run score. */
+export function ehealthTasks(m: EHealthMetrics, s: EHealthSummary): TaskResult[] {
+  const visitErrors = countBy(m.visits.flatMap((v) => v.errors), (e) => e);
+  const tasks: TaskResult[] = [
+    { name: 'Symptom check gives the right advice', tried: s.triage.checks, finished: Math.round(s.triage.accuracy * s.triage.checks), topError: s.triage.underTriage ? `${s.triage.underTriage} told to do less than they needed` : undefined },
+    { name: 'Book an appointment', tried: s.access.attempts, finished: s.access.booked, topError: topKey(s.access.failed) },
+    { name: 'Cancel an appointment', tried: m.cancellations.ok + m.cancellations.failed, finished: m.cancellations.ok, topError: m.cancellations.errors[0] },
+    { name: 'Log vitals', tried: m.vitals.ok + m.vitals.failed, finished: m.vitals.ok },
+    { name: 'Request a refill', tried: m.refills.requested + m.refills.failed, finished: m.refills.requested },
+    { name: 'Doctor decides a refill', tried: m.refills.approved + m.refills.rejected + m.refills.decisionErrors, finished: m.refills.approved + m.refills.rejected },
+    { name: 'Doctor completes a visit', tried: m.visits.length, finished: m.visits.filter((v) => v.completed).length, topError: topKey(visitErrors) },
+  ];
+  return tasks.filter((t) => t.tried > 0);
 }

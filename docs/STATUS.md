@@ -12,6 +12,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Repeatable runs**: `--start` and `--strict-order`, a result fingerprint and a "repeat this run" command in every report. The e-health adapter now follows `--seed` (it always used 7 before) and pairs accounts by the run's start date.
 
+- **Run score**: every report opens with a 0-100 score, a grade, "Fix these first" and a task table (journeys and the e-health adapter both report tasks).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)
