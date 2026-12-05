@@ -45,7 +45,7 @@ export function createEHealthAdapter(): AppAdapter {
       }
       roster = res.data;
       if (roster.patients.length === 0) throw new Error('No Al-Rafidain residents found. Run `npm run db:seed-town` in the e-health app first.');
-      pairs = pairResidents(ctx.world.residents, roster.patients, new Date(), MIN_AGE);
+      pairs = pairResidents(ctx.world.residents, roster.patients, ctx.baseDate, MIN_AGE);
       facilities = linkFacilities(ctx.world.map.buildings, roster.doctors);
       ctx.log(`e-health roster: ${roster.patients.length} patients, ${roster.doctors.length} doctors; ${pairs.size} residents paired with accounts`);
       for (const l of facilities.values()) ctx.log(`  ${l.buildingName} -> ${l.facilityName} (${l.doctors.length} bookable doctors)`);
@@ -63,7 +63,8 @@ export function createEHealthAdapter(): AppAdapter {
         doctors: roster.doctors,
         baseDate: ctx.baseDate,
         password: ctx.options.password ?? process.env.EHEALTH_PASSWORD ?? 'password123',
-        seed: Number(ctx.options.seed ?? 7),
+        seed: ctx.world.seed,
+        ...(ctx.strictOrder ? { concurrency: 1 } : {}),
         // --triage ai uses the app's own Claude-powered checker (costs API credits).
         triage: ctx.options.triage === 'ai' || ctx.options.triage === 'app-ai' ? 'app-ai' : 'stand-in',
       });

@@ -25,6 +25,12 @@ export interface AdapterContext {
   options: Record<string, string>;
   /** Real-world time of sim minute 0, for apps that work with real dates. */
   baseDate: Date;
+  /**
+   * True when the run was started with --strict-order: adapters should send
+   * requests one at a time in a fixed order so a rerun hits the app in exactly
+   * the same sequence (see TaskQueue concurrency).
+   */
+  strictOrder: boolean;
   log: (line: string) => void;
 }
 

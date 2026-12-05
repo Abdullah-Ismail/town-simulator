@@ -19,6 +19,12 @@ export interface RunInfo {
   wallSeconds: number;
   /** Whether the health comparison section is shown. */
   healthOutcomes?: boolean;
+  /** Day 1 on the app's calendar (YYYY-MM-DD). */
+  start?: string;
+  /** Requests were sent one at a time (--strict-order). */
+  strictOrder?: boolean;
+  /** Command that repeats this run. */
+  repeatCommand?: string;
 }
 
 export interface GroupOutcome {
@@ -40,6 +46,12 @@ export interface RouteHealth {
 
 export interface RunReport {
   run: RunInfo;
+  /**
+   * Short code summarising what happened (town events, API calls and errors
+   * per route; never timings). Two runs with the same fingerprint behaved the
+   * same; see docs/repeatable-runs.md.
+   */
+  fingerprint: string;
   findings: string[];
   outcomes: { appUsers: GroupOutcome; nonUsers: GroupOutcome };
   api: { calls: number; errors: number; byRoute: RouteHealth[] };
@@ -103,6 +115,30 @@ export function apiHealth(calls: readonly CallRecord[]): RunReport['api'] {
   return { calls: calls.length, errors: calls.filter((c) => !c.ok).length, byRoute };
 }
 
+/** FNV-1a, 32 bit, as 8 hex digits. */
+export function hashText(text: string, seed = 0x811c9dc5): string {
+  let h = seed >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/**
+ * What happened in a run, as a short code like "3fa9-0c1d". Built from the
+ * town's events (sorted, so requests finishing in a different order within
+ * the same sim hour do not matter) and each route's call and error counts.
+ * Response times are left out on purpose: they always vary.
+ */
+export function runFingerprint(events: readonly TimedEvent[], api: RunReport['api']): string {
+  const ev = events.map((e) => JSON.stringify(e)).sort();
+  const routes = [...api.byRoute].sort((a, b) => a.route.localeCompare(b.route)).map((r) => `${r.route}|${r.calls}|${r.errors}|${r.topError ?? ''}`);
+  const text = ev.join('\n') + '\n--\n' + routes.join('\n');
+  const h = hashText(text) + hashText(text, 0x2545f491);
+  return `${h.slice(0, 4)}-${h.slice(4, 8)}-${h.slice(8, 12)}`;
+}
+
 export function buildRunReport(args: {
   run: RunInfo;
   calls: readonly CallRecord[];
@@ -129,7 +165,7 @@ export function buildRunReport(args: {
   }
   const slow = api.byRoute.filter((x) => x.calls >= 5 && x.p95 > 1000).slice(0, 3);
   if (slow.length) findings.push(`Slow: ${slow.map((x) => `${x.route} (95% under ${(x.p95 / 1000).toFixed(1)} s)`).join('; ')}.`);
-  return { run: args.run, findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
+  return { run: args.run, fingerprint: runFingerprint(args.events, api), findings, outcomes: { appUsers: groupOutcome(users, hours), nonUsers: groupOutcome(nonUsers, hours) }, api, adapter: args.adapter };
 }
 
 // ------------------------------------------------------------------ HTML
@@ -163,6 +199,11 @@ export function runReportHtml(r: RunReport): string {
      )}`,
     `<h2>App health</h2>
      ${htmlTable(['Route', 'Calls', 'Errors', 'p50 ms', 'p95 ms', 'Most common error'], r.api.byRoute.map((x) => [x.route, x.calls, x.errors, Math.round(x.p50), Math.round(x.p95), x.topError ?? '']))}`,
+    `<h2>Repeat this run</h2>
+     <p>Result fingerprint: <b class="fp">${esc(r.fingerprint)}</b>. Running the command below against the app in the same starting state
+     (fresh data, same version) gives the same town and the same fingerprint. After fixing a bug, run it again: if the fingerprint
+     changes, the app now behaves differently, and the sections above show how.</p>
+     ${r.run.repeatCommand ? `<pre>${esc(r.run.repeatCommand)}</pre>` : ''}`,
   ];
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -178,9 +219,11 @@ table{border-collapse:collapse;width:100%;margin:8px 0;background:var(--card);fo
 th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
 th{font-weight:600;color:var(--muted)}
 li{margin:4px 0}
+pre{background:var(--card);border:1px solid var(--line);padding:8px 10px;overflow-x:auto;font-size:13px;white-space:pre-wrap}
+.fp{font-family:ui-monospace,monospace}
 </style></head><body><main>
 <h1>${esc(r.run.adapterName)} in the town</h1>
-<p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · ${esc(r.run.profileName)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·
+<p class="meta">${esc(r.run.days)} sim days · seed ${esc(r.run.seed)} · fingerprint ${esc(r.fingerprint)} · ${esc(r.run.profileName)} · ${esc(r.run.residents)} residents, ${esc(r.run.eligible)} could use the app, ${esc(r.run.appUsers)} did ·
 sim day 1 = ${esc(r.run.baseDate.slice(0, 10))} on the app's calendar · ${esc(r.run.baseUrl)} · ran in ${esc(Math.round(r.run.wallSeconds))} s</p>
 ${sections.join('\n')}
 </main></body></html>`;

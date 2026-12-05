@@ -15,7 +15,8 @@ export class TaskQueue {
   private active = 0;
   private readonly waiting: (() => void)[] = [];
 
-  constructor(readonly concurrency = 6) {}
+  /** Tasks allowed to run at once; set to 1 for a fixed, repeatable order. */
+  constructor(public concurrency = 6) {}
 
   push(key: string | number, fn: () => Promise<unknown>): void {
     const prev = this.chains.get(key) ?? Promise.resolve();

@@ -100,7 +100,7 @@ npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 1      # sm
 npm run bridge -- --adapter-file "<app>/town-test/adapter.ts" --days 7 --seed 42
 ```
 
-Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `results/`).
+Options: `--days N` (default 7), `--seed N` (same seed + same app = same story), `--start YYYY-MM-DD` (day 1 on the app's calendar; default tomorrow, so pass it to repeat a run exactly), `--strict-order` (send requests one at a time in a fixed order: slower, fully repeatable), `--url` (another address), `--profile generic|iraq` (which town; generic is a neutral Western-style week, iraq has a Friday-Saturday weekend and Iraqi hours), `--out <folder>` (default `results/`).
 
 After the smoke test, fix the **adapter**, not the app, if you see:
 - "The test code itself threw errors": a bug in your journeys.
@@ -117,7 +117,7 @@ The run prints the key findings and writes `results/<id>-<time>.html` (for peopl
 1. **What worked**: journeys with a high success rate.
 2. **Where people got stuck**: for each failing journey, the step, how often, and the error. Then open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
 3. **API health**: routes with errors, and slow ones (the report flags any route whose 95th percentile is over 1 s).
-4. **Next step**: offer to fix the bugs found and rerun the same seed to confirm.
+4. **Next step**: offer to fix the bugs found and rerun with the "Repeat this run" command from the end of the report (reset the app's data first). A changed result fingerprint shows the app now behaves differently.
 
 Give them the HTML report file. Keep `town-test/adapter.ts` in their project so they can rerun it after changes; `results/` should not be committed.
 

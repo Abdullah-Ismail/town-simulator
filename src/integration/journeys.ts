@@ -311,6 +311,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     isEligible: eligible,
 
     async connect(ctx) {
+      if (ctx.strictOrder) queue.concurrency = 1;
       const path = spec.healthPath ?? '/';
       const res = await ctx.client.request(path, 'GET', path);
       if (res.status === 0) throw new Error(`${spec.name} is not answering at ${ctx.client.baseUrl}${path} (${res.error}). Start the app first, or pass --url.`);

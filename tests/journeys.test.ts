@@ -94,7 +94,8 @@ describe('sample shop, end to end', () => {
     const runs = [];
     for (const port of [4191, 4192]) {
       await startShop(port);
-      const { report } = await runAdapter(makeShopAdapter(kit), { days: 3, seed: 42, url: `http://127.0.0.1:${port}`, outDir: mkdtempSync(join(tmpdir(), 'town-')), log: () => {} });
+      // A fixed start date and strict order: the same story on any day the test runs.
+      const { report } = await runAdapter(makeShopAdapter(kit), { days: 3, seed: 42, start: '2027-01-04', strictOrder: true, url: `http://127.0.0.1:${port}`, outDir: mkdtempSync(join(tmpdir(), 'town-')), log: () => {} });
       server!.kill();
       runs.push(report);
     }
@@ -102,5 +103,7 @@ describe('sample shop, end to end', () => {
     expect(text).toContain('discount rate undefined');
     expect(text).toContain('out of stock');
     expect(runs[1].findings).toEqual(runs[0].findings);
+    expect(runs[1].fingerprint).toBe(runs[0].fingerprint);
+    expect(runs[0].run.repeatCommand).toMatch(/--start 2027-01-04 .*--strict-order/);
   }, 30_000);
 });
