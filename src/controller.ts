@@ -1,5 +1,6 @@
 import type { World } from './sim/world';
 import { HeatField } from './ui/heat';
+import type { ReplayPlayer } from './ui/replayPlayer';
 
 export type Selection = { kind: 'resident'; id: number } | { kind: 'building'; id: number } | null;
 
@@ -13,11 +14,20 @@ export class SimController {
   /** Colour the map by where people have been over about the last day. */
   showHeat = false;
   readonly heat: HeatField;
+  /** Set when playing back a recorded run instead of simulating live. */
+  replay?: ReplayPlayer;
   private tickListeners = new Set<() => void>();
   private selectListeners = new Set<() => void>();
 
   constructor(readonly world: World) {
     this.heat = new HeatField(world);
+  }
+
+  /** Move time on by one frame: simulate live, or play the recording. */
+  step(dtSec: number): void {
+    if (this.speed <= 0) return;
+    if (this.replay) this.replay.advance(dtSec * this.speed);
+    else this.world.advance(dtSec * this.speed);
   }
 
   select(s: Selection): void {

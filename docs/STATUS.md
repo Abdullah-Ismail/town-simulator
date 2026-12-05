@@ -28,6 +28,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Live dashboard**: charts beside the map and a heat overlay (`src/ui/dashboard.ts`, `src/ui/heat.ts`); new `app.failed` event for failed journeys.
 
+- **Replay**: bridge runs save a replay file; the browser town plays it back with a scrubber and jump-to-problem buttons.
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

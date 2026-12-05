@@ -20,6 +20,7 @@ export class Hud {
   private filter: EventCategory | 'all' = 'all';
   private lastSpeed = 15;
   private dashboard!: Dashboard;
+  private seenEvents = -1;
 
   constructor(
     private ctl: SimController,
@@ -36,6 +37,12 @@ export class Hud {
     });
     ctl.onTick(() => {
       this.dashboard.sample(); // every frame, so no sim hour is missed
+      // A replay fills the event history directly (no live events), so rebuild the log from it.
+      if (ctl.replay && ctl.world.bus.history.length !== this.seenEvents) {
+        this.seenEvents = ctl.world.bus.history.length;
+        this.log = ctl.world.bus.history.filter((e) => e.type !== 'day.started').slice(-MAX_LOG).reverse();
+        this.logDirty = true;
+      }
       this.maybeRender();
     });
     ctl.onSelect(() => this.render());
@@ -96,6 +103,7 @@ export class Hud {
             <option value="care">Care</option><option value="app">Apps</option>
           </select>
           <button id="export" title="Download all events and stats as JSON">Export</button>
+          <label class="file-btn" title="Play back a finished bridge run (results/*.replay.json)">Open a replay…<input type="file" id="open-replay" accept=".json,application/json" hidden></label>
         </div>
         <ol id="log" class="log"></ol>
       </section>`;
@@ -129,6 +137,10 @@ export class Hud {
       this.render();
     });
     this.$('#export').addEventListener('click', () => this.export());
+    this.$('#open-replay').addEventListener('change', async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f) window.dispatchEvent(new CustomEvent('town:open-replay', { detail: await f.text() }));
+    });
     this.root.addEventListener('click', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-resident]');
       if (t) this.ctl.select({ kind: 'resident', id: Number(t.dataset.resident) });
