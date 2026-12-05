@@ -35,6 +35,7 @@ import { SessionPool } from './http';
 import { TaskQueue } from './queue';
 import { languageName, stars, userStyle, type PersonaId, type UserStyle } from './personas';
 import { esc, fmt, htmlTable } from './report';
+import { membership, staff, townInfo, USER_TYPES, type Detail, type Membership, type TownInfo, type UserType } from './usertypes';
 
 /** A resident using the app, as seen from inside a journey. */
 export interface Actor {
@@ -50,6 +51,12 @@ export interface Actor {
   readonly rng: Rng;
   /** How this resident behaves as a user: persona, patience, retries, languages they read. */
   readonly style: UserStyle;
+  /** User groups this resident is in (see `users` in the spec), e.g. ['shopper', 'parent']. */
+  readonly types: readonly string[];
+  /** Details from their groups, e.g. budget, currency, householdSize, level, vehicle. */
+  readonly details: Readonly<Record<string, Detail>>;
+  /** Is this resident in that user group? */
+  is(type: string): boolean;
   /**
    * True when this resident slips here (a typo, the wrong field, a skipped
    * box). Low-tech users slip most. Use it to try the app's error handling:
@@ -112,6 +119,8 @@ export interface Journey {
   onSick?: boolean;
   /** Only after this journey has finished once for the resident (e.g. "Sign up"). */
   after?: string;
+  /** Only for residents in one of these user groups (ids from the spec's `users`), e.g. ['driver']. */
+  for?: string[];
   run(actor: Actor): Promise<void>;
 }
 
@@ -150,6 +159,14 @@ export interface AppTestSpec {
   languages?: string[];
   /** 'realistic' (default): residents act like real users. 'simple': like a test script. `--behaviour` overrides. */
   behaviour?: 'realistic' | 'simple';
+  /**
+   * Who the app is for: user groups from `USER_TYPES` (shopper, student,
+   * learner, patient, parent, driver, customer), `staff(...)`, or your own.
+   * Only residents in at least one group adopt the app; journeys can target
+   * groups with `for`, and actors get each group's details (e.g. a shopper's
+   * budget). Leave out to treat everyone eligible as one group.
+   */
+  users?: UserType[];
 }
 
 /** How app users felt, from the realistic-behaviour layer. */
@@ -161,6 +178,8 @@ export interface UserFeelings {
   ratings: Record<number, number>;
   gaveUp: number;
   byPersona: { persona: PersonaId; label: string; users: number; tries: number; worked: number; rating: number; gaveUp: number }[];
+  /** The same per user group, when the test lists `users`. */
+  byGroup: { group: string; label: string; users: number; tries: number; worked: number; rating: number; gaveUp: number }[];
   /** Most common complaints, from each unhappy user's worst moment. */
   complaints: { text: string; users: number }[];
   retries: number;
@@ -246,6 +265,18 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     if (!st) styles.set(r.id, (st = userStyle(r, ctx.world.profile, ctx.world.seed, simple)));
     return st;
   };
+  let town: TownInfo | undefined;
+  const members = new Map<number, Membership>();
+  const memberOf = (ctx: AdapterContext, r: Readonly<Resident>) => {
+    let m = members.get(r.id);
+    if (!m) {
+      town ??= townInfo(ctx.world.residents, ctx.world.profile);
+      members.set(r.id, (m = spec.users?.length ? membership(r, spec.users, town, ctx.world.seed) : { types: [], details: {} }));
+    }
+    return m;
+  };
+  for (const j of spec.journeys)
+    for (const g of j.for ?? []) if (!spec.users?.some((u) => u.id === g)) throw new Error(`Journey "${j.name}" is for "${g}", which is not in the test's users.`);
   const RETRYABLE = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 
   const start = (ctx: AdapterContext, sessions: SessionPool, r: Readonly<Resident>, j: Journey) => {
@@ -282,6 +313,9 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         password: password(r),
         rng: new Rng(seed),
         style,
+        types: memberOf(ctx, r).types,
+        details: memberOf(ctx, r).details,
+        is: (type: string) => memberOf(ctx, r).types.includes(type),
         mistake: () => habits.chance(style.mistakes),
         memory: mem,
         shared,
@@ -423,6 +457,25 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       row.rated++;
       if (s5 <= 2 && 'complaint' in p && p.complaint) complaints.set(p.complaint, (complaints.get(p.complaint) ?? 0) + 1);
     }
+    const byGroup = (spec.users ?? []).map((u) => {
+      const row = { group: u.id, label: u.label, users: 0, tries: 0, worked: 0, rating: 0, gaveUp: 0 };
+      let sum = 0;
+      let n = 0;
+      for (const r of users) {
+        if (!memberOf(ctx, r).types.includes(u.id)) continue;
+        const p = people.get(r.id) ?? { tries: 0, failed: 0 };
+        row.users++;
+        row.tries += p.tries;
+        row.worked += p.tries - p.failed;
+        if (quit.has(r.id)) row.gaveUp++;
+        if (p.tries) {
+          sum += stars(p.tries, p.failed, quit.has(r.id));
+          n++;
+        }
+      }
+      row.rating = n ? sum / n : 0;
+      return row;
+    });
     const order: PersonaId[] = ['everyday', 'impatient', 'low-tech', 'careful'];
     return {
       behaviour: simple ? 'simple' : 'realistic',
@@ -433,6 +486,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       byPersona: [...byPersona.values()]
         .sort((a, b) => order.indexOf(a.persona) - order.indexOf(b.persona))
         .map(({ starSum: sum, rated: n, ...row }) => ({ ...row, rating: n ? sum / n : 0 })),
+      byGroup,
       complaints: [...complaints.entries()].map(([text, n]) => ({ text, users: n })).sort((a, b) => b.users - a.users).slice(0, 6),
       ...counters,
       languageLeftOut: [...leftOut.entries()].map(([reads, residents]) => ({ reads, residents })).sort((a, b) => b.residents - a.residents),
@@ -455,6 +509,14 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         f.byPersona.map((p) => [p.label, p.users, p.tries, p.worked, p.tries ? `${Math.round((p.worked / p.tries) * 100)}%` : '–', p.rating ? fmt(p.rating) : '–', p.gaveUp]),
       ),
     );
+    if (f.byGroup.length)
+      parts.push(
+        `<p>By user group (a resident can be in several):</p>` +
+          htmlTable(
+            ['User group', 'Users', 'Tries', 'Worked', 'Success', 'Rating', 'Gave up'],
+            f.byGroup.map((g) => [g.label, g.users, g.tries, g.worked, g.tries ? `${Math.round((g.worked / g.tries) * 100)}%` : '–', g.rating ? fmt(g.rating) : '–', g.gaveUp]),
+          ),
+      );
     if (f.complaints.length) parts.push(`<p>What unhappy users would say (their first bad moment):</p>${htmlTable(['Complaint', 'Users'], f.complaints.map((c) => [c.text, c.users]))}`);
     const habits: (string | number)[][] = [];
     if (f.retries) habits.push(['Tried a step again after a server error or no answer', `${times(f.retries)}; ${f.retriesThatWorked} then worked`]);
@@ -475,6 +537,11 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       const worst = [...rows].sort((a, b) => a.worked / a.tries - b.worked / b.tries)[0];
       if (best && worst && best !== worst && best.worked / best.tries - worst.worked / worst.tries >= 0.1)
         out.push(`"${worst.label}" users did worst: ${Math.round((worst.worked / worst.tries) * 100)}% of their tries worked, against ${Math.round((best.worked / best.tries) * 100)}% for "${best.label}".`);
+      const groups = f.byGroup.filter((g) => g.tries >= 5);
+      const gWorst = [...groups].sort((a, b) => a.worked / a.tries - b.worked / b.tries)[0];
+      const gBest = [...groups].sort((a, b) => b.worked / b.tries - a.worked / a.tries)[0];
+      if (gWorst && gBest && gWorst !== gBest && gBest.worked / gBest.tries - gWorst.worked / gWorst.tries >= 0.1)
+        out.push(`${gWorst.label} had the hardest time: ${Math.round((gWorst.worked / gWorst.tries) * 100)}% of their tries worked, against ${Math.round((gBest.worked / gBest.tries) * 100)}% for ${gBest.label.toLowerCase()}.`);
       if (f.doubleTapsBothAccepted) out.push(`The app accepted both taps when users pressed a submit button twice (${f.doubleTapsBothAccepted} times). Check for duplicate orders or bookings.`);
     }
     const left = f.languageLeftOut.reduce((a, l) => a + l.residents, 0);
@@ -511,13 +578,14 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         const r = ctx.world.residents.find((x) => email(x) === username);
         return r ? password(r) : '';
       });
-      const ready = (r: Readonly<Resident>, j: Journey) => (!j.who || j.who(r)) && (!j.after || done.get(r.id)?.has(j.after) === true);
+      const ready = (r: Readonly<Resident>, j: Journey) =>
+        (!j.who || j.who(r)) && (!j.for || j.for.some((g) => memberOf(ctx, r).types.includes(g))) && (!j.after || done.get(r.id)?.has(j.after) === true);
       return {
         id: spec.id,
         name: spec.name,
         description: spec.description,
         adoption: (r, rng) => {
-          if (!eligible(r) || !adoption(r, rng)) return false;
+          if (!eligible(r) || (spec.users?.length && memberOf(ctx, r).types.length === 0) || !adoption(r, rng)) return false;
           const reads = styleOf(ctx, r).reads;
           if (spec.languages?.length && !reads.some((l) => spec.languages!.includes(l))) {
             const key = reads.map(languageName).join(' and ');
@@ -619,6 +687,6 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
 }
 
 /** Everything an adapter file outside this repo needs, passed to its default export. */
-export const kit = { defineAppTest, htmlTable, esc, defaultEmail, Rng };
+export const kit = { defineAppTest, htmlTable, esc, defaultEmail, Rng, USER_TYPES, staff };
 export type TownTesterKit = typeof kit;
 export type { ApiClient };

@@ -291,6 +291,13 @@ export const iraqProfile: TownProfile = {
   // Assumption, not a measured figure (see docs/calibration.md): a Babil town is
   // Arabic-speaking; English reading is commoner among younger, tech-savvy
   // residents; a small Kurdish-speaking minority.
+  // Assumption anchored to an average monthly wage of about $567 (≈740,000 IQD,
+  // Shafaq News 2025) and the 350,000 IQD minimum wage; see docs/calibration.md.
+  money: {
+    currency: 'IQD',
+    monthlyIncome: (occupation) =>
+      ({ doctor: 2_000_000, nurse: 800_000, police: 900_000, teacher: 750_000, office: 750_000, shop: 500_000, barista: 400_000, trainer: 500_000, retired: 500_000, homemaker: 0, unemployed: 0, student: 0, none: 0 })[occupation],
+  },
   languages: (age, techSavvy) => {
     const english = age < 18 ? 0.25 : age < 40 ? 0.35 * (0.5 + techSavvy) : age < 60 ? 0.2 * (0.5 + techSavvy) : 0.05;
     return [

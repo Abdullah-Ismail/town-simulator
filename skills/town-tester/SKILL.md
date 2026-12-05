@@ -53,7 +53,7 @@ This writes `<app>/town-test/adapter.ts` with a working skeleton. Replace the jo
 ### Cheat sheet
 
 ```ts
-export default function ({ defineAppTest }: TownTesterKit) {
+export default function ({ defineAppTest, USER_TYPES, staff }: TownTesterKit) {
   return defineAppTest({
     id: 'shop', name: 'Shop', description: 'One line.',
     defaultUrl: 'http://localhost:4100',
@@ -66,6 +66,7 @@ export default function ({ defineAppTest }: TownTesterKit) {
     },
     eligible: (r) => r.age >= 16,                      // who could use it (default 16+)
     languages: ['en'],                                 // languages the app offers; residents who read none are counted as left out
+    users: [USER_TYPES.shopper, staff('shop')],        // who it is for (shopper, student, learner, patient, parent, driver, customer, staff(...)); see docs/user-groups.md
     // adoption: (r, rng) => rng.chance(0.3 + 0.5 * r.traits.techSavvy),
     // email: (r) => ..., password: (r) => ...,        // defaults: first.last.<id>@town.test / Town-<id>-pass1!
     // setup: async (ctx, shared) => { ... },          // once before the run, e.g. load reference data
@@ -89,6 +90,7 @@ export default function ({ defineAppTest }: TownTesterKit) {
 - **Steps**: `a.step(name, () => call, expect?)` fails on an HTTP error or when `expect` returns false/a reason string; the first failed step ends the journey and becomes "where people got stuck". `a.check(name, ok, reason)` checks something without a call. `a.skip(reason)` ends early without counting as stuck (nothing to do today).
 - **Calls**: `a.session.get/post/put/patch/delete(route, path, body)` as the logged-in resident; `a.anon.*` without logging in. `route` groups calls in the report, so use the pattern (`/api/orders/:id`), and the real `path`.
 - **The resident**: `a.name`, `a.email`, `a.resident.age`, `.occupation`, `.sex`, `.traits.techSavvy`, `.illness`, `.activity`; `a.memory` (kept between that resident's journeys, e.g. their order ids); `a.shared` (everyone, filled in `setup`); `a.now` (time on the app's calendar). Use `a.rng` (seeded) for choices, never `Math.random`.
+- **User groups**: pick the groups that fit the app (`users`), aim journeys at them with `for: ['driver']`, and read their details in the journey: `a.details.budget` and `.currency` (shoppers), `.level` (students, learners), `.childrenAges` (parents), `.conditions` (patients), `.vehicle` (drivers), `.role` (staff). `a.is('parent')` checks a group.
 - **Real users, not scripts** (on by default; `--behaviour simple` turns it off): each resident has a style, `a.style` (`persona`: everyday, impatient, low-tech or careful; `reads`: languages). Styles decide how long they wait for an answer, whether they retry after a 5xx or no answer, whether they tap a step marked `{ doubleTap: true }` twice (use it on pay/send/book, then check for duplicates), and after how many failed journeys they give up on the app. Use `a.mistake()` where a real person might slip (a typo in a search, a wrong date) to test the app's error handling. The report adds "How users felt": star rating, who gave up, success per kind of user, complaints, and residents left out by language.
 - **Answer shapes**: `{ success, data, error }` envelopes and plain JSON both work. For anything else add `unwrap: (json, res) => ({ ok: res.ok, data: json, error: res.ok ? undefined : String((json as any)?.message ?? res.status) })` to `http`.
 - **Staff accounts** (doctors, admins, shop staff): seed them in the app's test data and use `email`/`password` or a `who` filter, or log in with `ctx.client.session(user, pass)` in `setup`.

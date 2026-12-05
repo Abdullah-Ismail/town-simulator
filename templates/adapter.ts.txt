@@ -12,7 +12,7 @@
  */
 import type { TownTesterKit } from '__KIT__';
 
-export default function ({ defineAppTest }: TownTesterKit) {
+export default function ({ defineAppTest, USER_TYPES, staff }: TownTesterKit) {
   return defineAppTest({
     id: '__ID__',
     name: '__NAME__',
@@ -31,6 +31,10 @@ export default function ({ defineAppTest }: TownTesterKit) {
     // Languages the app can be used in. Residents who read none of them are
     // counted as left out (try --profile iraq for an Arabic-speaking town).
     // languages: ['en'],
+
+    // Who the app is for. Each resident in a group gets details, e.g. a
+    // shopper's a.details.budget. Aim journeys at groups with for: ['shopper'].
+    // users: [USER_TYPES.shopper, staff('shop')],
 
     // Residents act like real users (impatience, retries, double taps on steps
     // marked { doubleTap: true }, slips via a.mistake(), giving up). Run with
