@@ -1,0 +1,37 @@
+# Town test on every pull request: ~100 simulated people use your app for two
+# days and the score is posted as a comment. Written by `npx town-tester ci`.
+# Docs: https://github.com/Abdullah-Ismail/town-simulator/blob/main/docs/github-actions.md
+name: Town test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # to post the score comment
+
+jobs:
+  town-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # If your app needs a database, add it here, for example:
+    # services:
+    #   postgres:
+    #     image: postgres:16
+    #     env: { POSTGRES_PASSWORD: postgres }
+    #     ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      # Build your app and load test data here if it needs it.
+      - uses: Abdullah-Ismail/town-simulator@main
+        with:
+          start: __START__
+          url: __URL__
+          test: __TEST__
+          days: 2
+          # min-score: 70   # fail the check below this score
+          # browser: true   # for tests that use your web pages
