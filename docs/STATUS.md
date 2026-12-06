@@ -37,6 +37,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 - **Headless by default** (`town-tester` 0.4.0 work, not published yet): `run` never opens a window; `--watch` or `town-tester watch` opens the 2.5D town in the browser and plays the run back. The town viewer is prebuilt into the npm package (`prepack` runs `npm run build:viewer`).
 - **GitHub Actions**: `action.yml` at the repo root (composite action) and `town-tester ci`; every pull request gets a town test and a score comment ([github-actions.md](github-actions.md)). This repo's own `.github/workflows/ci.yml` runs the type check, the tests and the action on the sample shop.
 
+- **Bug reports you can act on**: each problem with the exact steps one resident took (requests with bodies and answers, or browser clicks, typing and pages), a screenshot in browser tests, a curl command and the repeat command; in the HTML report ("Copy as an issue"), `<run>.bugs.md`, `town-tester bugs`, the pull request comment and MCP `read_report` (`src/integration/bugs.ts`).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

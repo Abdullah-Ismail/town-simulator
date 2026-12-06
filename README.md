@@ -20,6 +20,8 @@ Runs are **headless** by default: no window opens, so the same command works on 
 
 `init` looks for an OpenAPI document, then scans your source (Next.js, Express, Fastify, Koa, Hono, NestJS, FastAPI, Flask, plain Node), then gently tries the running app to learn how sign-up, login and "create" requests look. The test it writes is a normal TypeScript file you can read and edit. Reports go to `town-test/results/` (add that folder to your `.gitignore`).
 
+Every problem comes as a **bug report you can act on**: the exact steps one resident took (each request with its body and answer, or each click and page in a browser), how often it happened, a screenshot in browser tests, a `curl` command for the failing request and the command that repeats the run. They are in the HTML report (with a "Copy as an issue" button) and in `<run>.bugs.md`, ready to paste into GitHub issues; `npx town-tester bugs` lists them.
+
 ### No API? Test through the pages
 
 If no API is found (or you pass `--browser`), `init` opens your site in a real browser, follows its links, and maps the pages, forms and buttons, including the members-only pages after signing up one test account. It writes a browser test: residents sign up, look around, search, fill in your forms and press your buttons, each in their own browser with their own login.

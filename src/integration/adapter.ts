@@ -53,6 +53,44 @@ export interface TaskResult {
   failures?: { step: string; count: number; error: string }[];
 }
 
+/** One thing a resident did on the way to a bug. */
+export interface BugStep {
+  step: string;
+  ok: boolean;
+  error?: string;
+  /** Browser tests: the action and the page, e.g. 'Click "Pay" on /basket'. */
+  action?: string;
+  /** API tests: the requests the step sent. */
+  requests?: import('./http').RequestTrace[];
+}
+
+/**
+ * A problem written up so a developer can act on it: what happened, how
+ * often, and the exact steps of one resident who hit it.
+ */
+export interface BugReport {
+  /** Short title for an issue tracker. */
+  title: string;
+  journey: string;
+  step: string;
+  error: string;
+  /** Times it happened, tries of the journey, residents it happened to. */
+  count: number;
+  tries: number;
+  residents: number;
+  /** The first resident it happened to. */
+  who: { name: string; email: string; style?: string; device?: string; types?: string[] };
+  /** Sim day (1 = first) and time, e.g. "day 2, 10:20". */
+  when: string;
+  /** Journeys this resident had finished before (e.g. "Sign up"). */
+  before: string[];
+  steps: BugStep[];
+  /** Browser tests: a screenshot of the page when it happened (data URL, JPEG). */
+  screenshot?: string;
+  /** Page the screenshot shows. */
+  page?: string;
+}
+
 export interface AdapterReport {
   /** Plain-language findings shown first. */
   findings: string[];
@@ -60,6 +98,8 @@ export interface AdapterReport {
   tasks?: TaskResult[];
   /** Each try's outcome and sim minute, for comparing a stress window with the rest of the run. */
   timeline?: { at: number; ok: boolean }[];
+  /** Bugs written up with steps to reproduce, biggest first. */
+  bugs?: BugReport[];
   /** Extra HTML sections (already escaped). */
   sections: { title: string; html: string }[];
   /** Raw data saved in the JSON output. */

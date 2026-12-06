@@ -25,9 +25,26 @@ export interface CallRecord {
   at?: number;
 }
 
+/** One request as a bug report shows it: enough to send it again by hand. */
+export interface RequestTrace {
+  method: string;
+  path: string;
+  /** The body sent (forms as text). Passwords are kept: these are the town's own test accounts. */
+  body?: unknown;
+  status: number;
+  ok: boolean;
+  error?: string;
+  /** Start of the answer, for the bug report. */
+  answer?: string;
+  /** Sent as a logged-in user (cookie or token not shown). */
+  loggedIn: boolean;
+}
+
 export interface ApiResult<T> {
   ok: boolean;
   status: number;
+  /** Browser steps: the action and the page, for bug reports. */
+  detail?: string;
   data?: T;
   error?: string;
   /** How long the user waited, in ms, including simulated network delay. */
@@ -108,6 +125,8 @@ export class ApiClient {
   network?: NetworkConditions;
   /** Seeded randomness for the network; set together with `network`. */
   networkRng?: Rng;
+  /** Sees every request with its body and answer (bug reports use it). */
+  onTrace?: (t: RequestTrace) => void;
   readonly options: Required<Omit<ApiClientOptions, 'fetch'>> & { fetch: FetchLike };
 
   constructor(options: ApiClientOptions) {
@@ -136,6 +155,20 @@ export class ApiClient {
    * `auth` is a cookie string ("name=value") or a full header map.
    */
   async request<T>(route: string, method: string, path: string, body?: unknown, auth?: string | Record<string, string>): Promise<ApiResult<T> & { setCookie?: string; cookiePairs?: string[] }> {
+    const r = await this.send<T>(route, method, path, body, auth);
+    if (this.onTrace) {
+      let answer: string | undefined;
+      try {
+        answer = r.data === undefined ? undefined : JSON.stringify(r.data).slice(0, 300);
+      } catch {
+        answer = undefined;
+      }
+      this.onTrace({ method, path, body: body instanceof URLSearchParams ? body.toString() : body, status: r.status, ok: r.ok, error: r.error, answer, loggedIn: !!auth });
+    }
+    return r;
+  }
+
+  private async send<T>(route: string, method: string, path: string, body?: unknown, auth?: string | Record<string, string>): Promise<ApiResult<T> & { setCookie?: string; cookiePairs?: string[] }> {
     const headers: Record<string, string> = { accept: 'application/json', ...this.options.headers };
     // URLSearchParams bodies go as a form (e.g. OAuth2 password logins); everything else as JSON.
     const form = body instanceof URLSearchParams;

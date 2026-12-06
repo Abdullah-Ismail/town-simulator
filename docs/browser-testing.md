@@ -62,6 +62,7 @@ On top of the usual score, journeys and "How users felt":
 
 - **In the browser**: success on phones vs computers, and the problems the browser noticed: JavaScript errors, console errors, broken links (404 pages), missing images, styles or scripts.
 - **What people saw when they got stuck**: a screenshot of the first time people got stuck at each step.
+- **Bug reports**: each problem with the resident's exact clicks, typing and pages up to the failure, plus the screenshot, written to `<run>.bugs.md` (screenshots saved as `<run>-bug-N.jpg` next to it) and ready to paste into an issue.
 - Every page and request the browser made is in the App health table.
 
 ## Settings

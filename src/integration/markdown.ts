@@ -1,3 +1,4 @@
+import { bugMarkdown } from './bugs';
 import type { RunReport } from './report';
 
 /** Hidden marker so a CI job updates its own comment instead of adding a new one each push. */
@@ -29,6 +30,12 @@ export function reportMarkdown(r: RunReport, opts: { before?: RunReport; reportU
   if (tasks.length) {
     out.push('', '| Task | Worked | Tries | Where it failed |', '| --- | ---: | ---: | --- |');
     for (const t of tasks) out.push(`| ${esc(t.name)} | ${pct(t.finished, t.tried)}% | ${t.tried} | ${t.finished === t.tried ? '' : esc([t.stuckAt, t.topError].filter(Boolean).join(': '))} |`);
+  }
+  const bugs = r.adapter.bugs ?? [];
+  if (bugs.length) {
+    out.push('', `### Bugs with steps to reproduce`, '');
+    for (const b of bugs.slice(0, 3)) out.push(`<details><summary>${b.title.replace(/</g, '&lt;')} (${b.count}×)</summary>`, '', bugMarkdown(b, r, { heading: '####' }), '</details>');
+    if (bugs.length > 3) out.push('', `${bugs.length - 3} more in the report's \`.bugs.md\` file.`);
   }
   if (r.findings.length) {
     out.push('', '<details><summary>What stood out</summary>', '');

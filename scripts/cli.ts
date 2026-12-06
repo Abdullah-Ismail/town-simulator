@@ -17,13 +17,17 @@ import { detect, init, ROOT, run } from '../src/cli/tester';
 import { watch } from '../src/cli/watch';
 import { prFromEnv, upsertComment, writeWorkflow, WORKFLOW_FILE } from '../src/cli/github';
 import { reportMarkdown } from '../src/integration/markdown';
+import { bugMarkdown } from '../src/integration/bugs';
 import type { RunReport } from '../src/integration/report';
 
 /** The newest replay file in a results folder. */
-function newestReplay(dir: string): string | undefined {
+const newestReplay = (dir: string) => newest(dir, (f) => f.endsWith('.replay.json'));
+/** The newest JSON report in a results folder. */
+const newestReport = (dir: string) => newest(dir, (f) => f.endsWith('.json') && !f.endsWith('.replay.json'));
+function newest(dir: string, pick: (f: string) => boolean): string | undefined {
   if (!existsSync(dir)) return undefined;
   return readdirSync(dir)
-    .filter((f) => f.endsWith('.replay.json'))
+    .filter(pick)
     .map((f) => join(dir, f))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 }
@@ -76,6 +80,9 @@ const HELP = `town-tester: test any web app with a town of simulated people.
                        and a comment with the score (GitHub Actions).
   town-tester comment  summary.md               Post or update the summary on the pull request
                                                 (inside GitHub Actions, with GITHUB_TOKEN).
+  town-tester bugs     [report.json] [--n 1]       List the bugs of a run, or print one as an issue
+                                                (steps to reproduce, the failing request, a curl
+                                                command). Every run also writes <name>.bugs.md.
   town-tester compare  before.json after.json      What got better or worse between two runs.
   town-tester new-profile --name "Lagos, Nigeria"  Make the town like your own country or city.
   town-tester mcp                                   Start the MCP server (for Claude, ChatGPT,
@@ -164,6 +171,26 @@ async function main() {
       const w = writeWorkflow({ app: args.app, start: args.start, url: args.url, test: args.test, force: args.force === 'true' });
       if (!w.written) console.log(`${w.file} already exists, so it was left alone. Pass --force to write a fresh one.`);
       else console.log(`Wrote ${w.file}\nCheck the "start" and "url" lines (and add a database service if your app needs one), then commit it. Every pull request will get a town test and a score comment.`);
+      return;
+    }
+    case 'bugs': {
+      const file = positional[0] ?? args.file ?? newestReport(resolve(args.out ?? 'town-test/results'));
+      if (!file) throw new Error('No report found. Run a test first (npx town-tester run), or pass the path to its .json report.');
+      const report = JSON.parse(readFileSync(file, 'utf8')) as RunReport;
+      const bugs = report.adapter.bugs ?? [];
+      if (!bugs.length) {
+        console.log(`No bugs in ${file}: every journey worked.`);
+        return;
+      }
+      if (args.n) {
+        const b = bugs[Number(args.n) - 1];
+        if (!b) throw new Error(`There are ${bugs.length} bugs; pick --n 1 to ${bugs.length}.`);
+        console.log(bugMarkdown(b, report));
+        return;
+      }
+      console.log(`${bugs.length} bug${bugs.length === 1 ? '' : 's'} in ${file}:`);
+      bugs.forEach((b, i) => console.log(`  ${i + 1}. ${b.title} (${b.count} of ${b.tries} tries)`));
+      console.log('\nShow one as an issue: town-tester bugs --n 1   (all of them, with screenshots, are in the .bugs.md file next to the report)');
       return;
     }
     case 'compare':

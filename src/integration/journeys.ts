@@ -29,14 +29,25 @@
 import type { KeyMoment } from '../sim/behavior/brain';
 import { hash01, Rng } from '../sim/rng';
 import type { Activity, Resident } from '../sim/types';
-import type { AdapterContext, AdapterReport, AppAdapter } from './adapter';
-import type { ApiClient, ApiResult, Session } from './http';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { AdapterContext, AdapterReport, AppAdapter, BugReport, BugStep } from './adapter';
+import type { ApiClient, ApiResult, RequestTrace, Session } from './http';
 import { SessionPool } from './http';
 import { TaskQueue } from './queue';
 import { languageName, stars, userStyle, type PersonaId, type UserStyle } from './personas';
 import { esc, fmt, htmlTable } from './report';
 import { BrowserPool, deviceFor, makeUi, type BrowserOptions, type Device, type Ui } from './browser';
 import { membership, staff, townInfo, USER_TYPES, type Detail, type Membership, type TownInfo, type UserType } from './usertypes';
+
+/** What one journey try did so far, for bug reports (requests are matched to the try that sent them). */
+interface Trace {
+  pending: RequestTrace[];
+  steps: BugStep[];
+}
+const traces = new AsyncLocalStorage<Trace>();
+/** "hidden on /courses/1" and "hidden on /courses/4" are the same problem. */
+export const errorKind = (e: string) => e.replace(/\/\d+/g, '/:id').replace(/\d+(\.\d+)?/g, '#');
+const MAX_STEPS = 15;
 
 /** A resident using the app, as seen from inside a journey. */
 export interface Actor {
@@ -272,6 +283,8 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   let simple = spec.behaviour === 'simple';
   const styles = new Map<number, UserStyle>();
   const people = new Map<number, { tries: number; failed: number; complaint?: string }>();
+  // One written-up example per journey, step and kind of error.
+  const bugs = new Map<string, { journey: string; step: string; error: string; count: number; residents: Set<number>; example: Omit<BugReport, 'title' | 'journey' | 'step' | 'error' | 'count' | 'tries' | 'residents'> }>();
   const quit = new Set<number>();
   const leftOut = new Map<string, number>();
   const timeline: { at: number; ok: boolean }[] = [];
@@ -311,7 +324,16 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     const t = tallies.get(j.name)!;
     t.residents.add(r.id);
     t.started++;
+    ctx.client.onTrace ??= (x) => {
+      const tr = traces.getStore();
+      if (tr && tr.pending.length < 10) tr.pending.push(x);
+    };
     queue.push(r.id, async () => {
+      const trace: Trace = { pending: [], steps: [] };
+      const note = (step: BugStep) => {
+        trace.steps.push(step);
+        if (trace.steps.length > MAX_STEPS) trace.steps.shift();
+      };
       const seed = Math.floor(hash01(ctx.world.seed, r.id, n) * 1e5) * 7919 + n;
       const style = styleOf(ctx, r);
       // Separate stream for behaviour, so turning it on or off does not change the journey's own choices.
@@ -354,6 +376,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         },
         check(name: string, ok: boolean, reason = 'check failed') {
           mark(name, ok);
+          note({ step: name, ok, error: ok ? undefined : reason, requests: trace.pending.splice(0) });
           if (!ok) throw new StepFailed(name, reason);
         },
         skip(reason: string): never {
@@ -399,13 +422,17 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
             counters.retries++;
           }
           ms = inBrowser ? (res.ms ?? 0) : Math.max(ms, res.ms ?? 0);
+          const requests = trace.pending.splice(0);
+          const noteStep = (ok: boolean, error?: string) => note({ step: name, ok, error, action: res.detail, requests: inBrowser ? undefined : requests });
           if (res.ok && ms > style.patienceMs) {
             counters.waitedTooLong++;
             mark(name, false);
+            noteStep(false, `gave up waiting (${(ms / 1000).toFixed(1)} s)`);
             throw new StepFailed(name, `gave up waiting (${(ms / 1000).toFixed(1)} s)`);
           }
           if (!res.ok) {
             mark(name, false);
+            noteStep(false, res.error ?? `HTTP ${res.status}`);
             throw new StepFailed(name, res.error ?? `HTTP ${res.status}`);
           }
           if (expect) {
@@ -417,17 +444,19 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
             }
             if (verdict !== true) {
               mark(name, false);
+              noteStep(false, typeof verdict === 'string' ? verdict : 'unexpected answer');
               throw new StepFailed(name, typeof verdict === 'string' ? verdict : 'unexpected answer');
             }
           }
           mark(name, true);
+          noteStep(true);
           return res.data as T;
       }
       const t0 = performance.now();
       const person = people.get(r.id) ?? { tries: 0, failed: 0 };
       people.set(r.id, person);
       try {
-        await j.run(actor);
+        await traces.run(trace, () => j.run(actor));
         person.tries++;
         timeline.push({ at: startedAt, ok: true });
         t.finished++;
@@ -458,6 +487,31 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           ctx.world.emit({ type: 'custom', source: spec.id, message: `${r.firstName} ${r.lastName} stopped using ${spec.name} after ${person.failed} failed tries`, data: { residentId: r.id } });
         }
         if (!(err instanceof StepFailed) && adapterBugs.length < 20) adapterBugs.push(`${j.name}: ${reason}`);
+        const key = `${j.name}\u0000${step}\u0000${errorKind(reason)}`;
+        let bug = bugs.get(key);
+        if (!bug) {
+          const min = ctx.world.clock.minute;
+          const hhmm = `${String(Math.floor((min % 1440) / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+          const m = memberOf(ctx, r);
+          bug = {
+            journey: j.name,
+            step,
+            error: reason,
+            count: 0,
+            residents: new Set(),
+            example: {
+              who: { name: `${r.firstName} ${r.lastName}`, email: email(r), style: style.label, device: ui ? actor.device : undefined, types: m.types.length ? m.types : undefined },
+              when: `day ${Math.floor(min / 1440) + 1}, ${hhmm}`,
+              before: [...(done.get(r.id) ?? [])],
+              steps: trace.steps.slice(),
+              page: ui ? ui.path() : undefined,
+            },
+          };
+          if (trace.pending.length) bug.example.steps.push({ step, ok: false, error: reason, requests: trace.pending.splice(0) });
+          bugs.set(key, bug);
+        }
+        bug.count++;
+        bug.residents.add(r.id);
         const byErr = t.stuck.get(step) ?? new Map<string, number>();
         byErr.set(reason, (byErr.get(reason) ?? 0) + 1);
         t.stuck.set(step, byErr);
@@ -745,8 +799,28 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       const stuckRows = rs.flatMap((r) => r.stuckAt.flatMap((s) => s.errors.slice(0, 4).map((e) => [r.name, s.step, e.count, e.error])));
       const stepRows = rs.flatMap((r) => r.steps.map((s) => [r.name, s.step, s.ok, s.failed]));
       const described = rs.filter((r) => r.description);
+      const tries = new Map(rs.map((r) => [r.name, r.started - r.skipped]));
+      const bugList: BugReport[] = [...bugs.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 12)
+        .map((b) => {
+          const shot = pool?.shots.find((x) => x.journey === b.journey && x.step === b.step && errorKind(x.error) === errorKind(b.error));
+          return {
+            title: `"${b.journey}" fails at "${b.step}": ${b.error}`.slice(0, 120),
+            journey: b.journey,
+            step: b.step,
+            error: b.error,
+            count: b.count,
+            tries: tries.get(b.journey) ?? b.count,
+            residents: b.residents.size,
+            ...b.example,
+            screenshot: shot?.dataUrl,
+            page: shot?.url ?? b.example.page,
+          };
+        });
       return {
         findings,
+        bugs: bugList,
         tasks: rs
           .filter((r) => r.started - r.skipped > 0)
           .map((r) => ({ name: r.name, tried: r.started - r.skipped, finished: r.finished, stuckAt: r.stuckAt[0]?.step, topError: r.stuckAt[0]?.topError, failures: r.stuckAt.flatMap((x) => {
