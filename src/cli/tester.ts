@@ -172,7 +172,7 @@ export async function loadAdapterFile(file: string): Promise<AppAdapter> {
 
 export interface RunResult {
   report: RunReport;
-  files: { html: string; json: string; replay?: string };
+  files: { html: string; json: string; replay?: string; bugs?: string };
   /** Plain-language summary: score, what to fix, what stood out, hints. */
   summary: string[];
 }
@@ -206,6 +206,7 @@ export async function run(opts: {
       strictOrder: opts.strictOrder,
       scenario: opts.scenario,
       adapterFile: relative(process.cwd(), file),
+      via: 'cli',
       outDir: opts.out ?? 'town-test/results',
       options: { ...opts.options, ...(opts.headed ? { headed: 'true' } : {}) },
       log: opts.quiet ? () => {} : undefined,
@@ -228,7 +229,9 @@ export async function run(opts: {
   }
   if (hints.length) summary.push('Hints:', ...hints.map((h) => `  - ${h}`));
   summary.push(`Report: ${files[0]}`);
-  return { report, files: { html: files[0], json: files[1], replay: files[2] }, summary };
+  const bugsFile = files.find((f) => f.endsWith('.bugs.md'));
+  if (bugsFile) summary.push(`Bug reports with steps to reproduce (ready to paste into issues): ${bugsFile}`);
+  return { report, files: { html: files[0], json: files[1], replay: files[2], bugs: bugsFile }, summary };
 }
 
 /** Turn a low-level error into something a person can act on. */

@@ -129,7 +129,7 @@ Tell the user, briefly and in plain words:
 
 1. **The score** and grade, its "held down because" reason, and the "Fix these first" list.
 2. **What worked**: journeys with a high success rate.
-3. **Where people got stuck**: for each failing journey, the step, how often, and the error. Open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password).
+3. **Where people got stuck**: for each failing journey, the step, how often, and the error. Open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password). The run also writes `<run>.bugs.md`: each bug with the exact steps one resident took (requests with bodies and answers, or clicks, typing and pages), a screenshot in browser tests, a curl command and the repeat command. Use it to reproduce the bug yourself, and offer it to the user as ready-made issues (`npx town-tester bugs --n 1` prints one).
 4. **API health**: routes with errors, and slow ones. For browser tests also: phone vs computer, JavaScript errors, broken links, and the screenshots of where people got stuck.
 5. **Next step**: offer to fix the bugs and rerun with the "Repeat this run" command plus `--compare-to <first run's .json>`, which shows what got better and anything that got worse.
 

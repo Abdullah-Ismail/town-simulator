@@ -28,6 +28,8 @@ function reportDigest(r: RunReport): object {
     findings: r.findings,
     hints: explainReport(r),
     tasks: r.adapter.tasks,
+    // Steps to reproduce each problem (screenshots are in the HTML report and next to the .bugs.md file).
+    bugs: (r.adapter.bugs ?? []).map(({ screenshot: _s, ...b }) => b),
     api: { calls: r.api.calls, errors: r.api.errors, routes: r.api.byRoute.slice(0, 20) },
     fingerprint: r.fingerprint,
     repeat: r.run.repeatCommand,
@@ -116,7 +118,7 @@ export function createServer(): McpServer {
     'read_report',
     {
       title: 'Read a town test report',
-      description: 'Summarise a finished run from its JSON report (score, problems, findings, per-journey results, failing routes).',
+      description: 'Summarise a finished run from its JSON report (score, problems, findings, per-journey results, failing routes, and bug reports with the exact steps and requests that failed).',
       inputSchema: { json_file: z.string().describe('Path of the .json report written by run_test') },
     },
     async ({ json_file }) => {

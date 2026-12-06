@@ -475,9 +475,30 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
   };
 
 
+  /** A typed value as a bug report shows it. */
+  const shown = (value: string) => (value === '' ? '(nothing)' : `"${value.length > 60 ? value.slice(0, 57) + '...' : value}"`);
+
+  /** The plain action behind the next step, for bug reports (a person's steps run one at a time). */
+  let action = '';
+  /** Set during a step once it is known what was picked (a random link or option). */
+  let found = '';
+  const named = (step: string | undefined, plain: string, detail = plain) => {
+    action = detail;
+    return step ?? plain;
+  };
+
   /** One action as one step: retries after server errors like the person would, then judges the result. */
-  const act = (name: string, fn: (p: Page) => Promise<void>, nav = false, retry = true): Promise<unknown> =>
-    d.step(name, async () => {
+  const act = (name: string, fn: (p: Page) => Promise<void>, nav = false, retry = true): Promise<unknown> => {
+    const what = action || name;
+    action = '';
+    return d.step(name, async () => {
+      const where = ui._page ? ui.path() : undefined;
+      found = '';
+      const r = await attempt();
+      const plain = found || what;
+      return { ...r, detail: where && !/^Open /.test(plain) ? `${plain} on ${where}` : plain };
+    });
+    async function attempt(): Promise<ApiResult<unknown>> {
       const p = await getPage();
       let first: ApiResult<unknown> | undefined;
       for (let attempt = 0; ; attempt++) {
@@ -508,7 +529,8 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
           return res;
         }
       }
-    });
+    }
+  };
 
   /** Did the app answer well while the step ran? `ms` = the app's own waiting time. */
   const judge = (nav: boolean, from?: string): ApiResult<unknown> => {
@@ -536,8 +558,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       }
     },
     async open(path: string, step?: string) {
-      await act(
-        step ?? `Open ${path}`,
+      await act(named(step, `Open ${path}`),
         async (p) => {
           ui._page = p;
           await p.goto(path, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((e: unknown) => {
@@ -548,7 +569,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       );
     },
     async click(target: string, step?: string, opts?: { submit?: boolean }) {
-      await act(step ?? `Click "${target}"`, async (p) => {
+      await act(named(step, `Click "${target}"`), async (p) => {
         ui._page = p;
         const el = await find(p, clickables(p, target), `could not find "${target}" on ${ui.path()}`);
         const sends = opts?.submit ?? SENDS.test(target);
@@ -560,7 +581,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     },
     async clickAny(target: string, step?: string) {
       let label = '';
-      await act(step ?? `Click a "${target}"`, async (p) => {
+      await act(named(step, `Click a "${target}"`), async (p) => {
         ui._page = p;
         const all = await find(p, clickables(p, target), `could not find "${target}" on ${ui.path()}`, true);
         const n = await all.count();
@@ -572,8 +593,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     },
     async clickLink(step?: string, avoid = /log ?out|sign ?out|delete|remove|cancel|unsubscribe/i) {
       let label = '';
-      await act(
-        step ?? 'Open a page',
+      await act(named(step, 'Open a page'),
         async (p) => {
           ui._page = p;
           const links: { i: number; text: string; href: string }[] = await p.$$eval(
@@ -588,6 +608,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
           if (!usable.length) throw new UiFailure(1, `no links to follow on ${ui.path()}`);
           const link = usable[d.rng.int(0, usable.length - 1)];
           label = `${link.text} (${new URL(link.href).pathname})`;
+          found = `Click the link "${link.text}" (to ${new URL(link.href).pathname})`;
           await p.locator('a[href]').nth(link.i).click({ timeout });
         },
         true,
@@ -599,20 +620,20 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       return label;
     },
     async fill(field: string, value: string, step?: string) {
-      await act(step ?? `Fill "${field}"`, async (p) => {
+      await act(named(step, `Fill "${field}"`, `Type ${shown(value)} into "${field}"`), async (p) => {
         ui._page = p;
         await typeInto(p, field, value);
       });
     },
     async form(values: Record<string, string>, step?: string) {
-      await act(step ?? `Fill in ${Object.keys(values).join(', ')}`, async (p) => {
+      await act(named(step, `Fill in ${Object.keys(values).join(', ')}`, `Fill in ${Object.entries(values).map(([k, v]) => `${k}: ${shown(v)}`).join(', ')}`), async (p) => {
         ui._page = p;
         for (const [field, value] of Object.entries(values)) await typeInto(p, field, value);
       });
     },
     async select(field: string, option?: string, step?: string) {
       let chosen = option ?? '';
-      await act(step ?? `Choose "${field}"`, async (p) => {
+      await act(named(step, `Choose "${field}"`), async (p) => {
         ui._page = p;
         const el = await find(p, fields(p, field), `could not find the "${field}" choice on ${ui.path()}`);
         if (!option) {
@@ -621,12 +642,13 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
           chosen = opts[d.rng.int(0, opts.length - 1)];
         }
         await el.selectOption({ label: chosen }).catch(() => el.selectOption(chosen));
+        found = `Choose "${chosen}" in "${field}"`;
         lastField = el;
       });
       return chosen;
     },
     async check(label: string, step?: string) {
-      await act(step ?? `Tick "${label}"`, async (p) => {
+      await act(named(step, `Tick "${label}"`), async (p) => {
         ui._page = p;
         const el = await find(
           p,
@@ -638,7 +660,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       });
     },
     async submit(step?: string) {
-      await act(step ?? 'Send the form', async (p) => {
+      await act(named(step, 'Send the form'), async (p) => {
         ui._page = p;
         if (!lastField) throw new UiFailure(1, 'nothing was filled in before sending');
         const before = new Set((await errorTexts(p)).map((t) => t.trim().replace(/\s+/g, ' ')));
@@ -650,7 +672,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       });
     },
     async see(text: string | RegExp, step?: string) {
-      await act(step ?? `See "${String(text)}"`, async (p) => {
+      await act(named(step, `See "${String(text)}"`), async (p) => {
         ui._page = p;
         await find(p, [p.getByText(text)], `"${String(text)}" is not on ${ui.path()}`);
       });

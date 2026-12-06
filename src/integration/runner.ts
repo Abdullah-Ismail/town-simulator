@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { World } from '../sim/world';
 import type { AdapterContext, AppAdapter } from './adapter';
 import { ApiClient } from './http';
@@ -7,6 +7,7 @@ import { Rng } from '../sim/rng';
 import { activeStress } from './scenarios';
 import { FRAME_MINUTES, ReplayRecorder } from './replay';
 import { buildRunReport, runReportHtml, type RunReport } from './report';
+import { bugsMarkdown, shotName } from './bugs';
 
 /** YYYY-MM-DD in local time. */
 export function localDate(d: Date): string {
@@ -24,7 +25,10 @@ export function startDate(start?: string, now = new Date()): Date {
 
 /** The bridge command that repeats this run: same app, seed, days, profile and start date. */
 export function repeatCommand(adapter: AppAdapter, opts: RunOptions, baseDate: Date): string {
-  const parts = ['npm run bridge --', opts.adapterFile ? `--adapter-file "${opts.adapterFile}"` : `--adapter ${adapter.id}`];
+  const parts =
+    opts.via === 'cli' && opts.adapterFile
+      ? ['npx town-tester run', `"${opts.adapterFile.replace(/\\/g, '/')}"`]
+      : ['npm run bridge --', opts.adapterFile ? `--adapter-file "${opts.adapterFile}"` : `--adapter ${adapter.id}`];
   parts.push(`--days ${opts.days}`, `--seed ${opts.seed}`, `--start ${localDate(baseDate)}`);
   if (opts.profile) parts.push(`--profile ${opts.profile}`);
   if (opts.url) parts.push(`--url ${opts.url}`);
@@ -36,6 +40,8 @@ export function repeatCommand(adapter: AppAdapter, opts: RunOptions, baseDate: D
 }
 
 export interface RunOptions {
+  /** Started from the town-tester command: "repeat this run" then uses it. */
+  via?: 'cli' | 'bridge';
   days: number;
   seed: number;
   /** Town profile id; defaults to the adapter's, then 'generic'. */
@@ -174,7 +180,20 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
       repeatCommand: report.run.repeatCommand,
     });
     writeFileSync(`${base}.replay.json`, JSON.stringify(replay));
-    return { report, files: [`${base}.html`, `${base}.json`, `${base}.replay.json`] };
+    const files = [`${base}.html`, `${base}.json`, `${base}.replay.json`];
+    // Issue-ready bug reports, with each screenshot saved as its own file.
+    const bugs = report.adapter.bugs ?? [];
+    if (bugs.length) {
+      const images = bugs.map((b, i) => {
+        if (!b.screenshot?.startsWith('data:image/jpeg;base64,')) return undefined;
+        const file = shotName(base, i);
+        writeFileSync(file, Buffer.from(b.screenshot.slice('data:image/jpeg;base64,'.length), 'base64'));
+        return basename(file);
+      });
+      writeFileSync(`${base}.bugs.md`, bugsMarkdown(report, images));
+      files.push(`${base}.bugs.md`);
+    }
+    return { report, files };
   } finally {
     await adapter.close?.();
   }
