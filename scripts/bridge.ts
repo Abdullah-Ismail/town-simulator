@@ -26,6 +26,7 @@ import { ADAPTERS } from '../src/adapters';
 import type { AppAdapter } from '../src/integration/adapter';
 import { kit } from '../src/integration/journeys';
 import { runAdapter } from '../src/integration/runner';
+import { watch } from '../src/cli/watch';
 
 const args: Record<string, string> = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -45,7 +46,7 @@ if (args.list || (!args.adapter && !args['adapter-file'])) {
     const a = make();
     console.log(`  ${id.padEnd(10)} ${a.name}: ${a.description} (default ${a.defaultUrl})`);
   }
-  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq|erbil|turkey|./my-town.ts] [--start YYYY-MM-DD] [--strict-order] [--compare-to <before.json>] [--scenario rush|holiday|exam-week|load-10x|bad-internet[,...]] [--stress-day N] [--out <folder>]');
+  console.log('\nUsage: npm run bridge -- --adapter <id> | --adapter-file <path> [--days 7] [--seed 42] [--url <base url>] [--profile generic|iraq|erbil|turkey|./my-town.ts] [--start YYYY-MM-DD] [--strict-order] [--compare-to <before.json>] [--scenario rush|holiday|exam-week|load-10x|bad-internet[,...]] [--stress-day N] [--out <folder>] [--watch]');
   process.exit(args.list ? 0 : 1);
 }
 
@@ -62,10 +63,10 @@ async function loadAdapter(): Promise<AppAdapter> {
   return make();
 }
 
-const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, scenario, 'stress-day': stressDay, ...rest } = args;
+const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, scenario, 'stress-day': stressDay, watch: watchFlag, port, 'no-open': noOpen, ...rest } = args;
 Promise.all([loadAdapter(), profile ? loadProfile(profile) : undefined])
   .then(([adapter, p]) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile: p?.id, url, start, strictOrder: strict === 'true', scenario, stressDay: stressDay ? Number(stressDay) : undefined, adapterFile, outDir: out, options: rest }))
-  .then(({ report, files }) => {
+  .then(async ({ report, files }) => {
     console.log(`\nScore: ${report.score.score}/100 (${report.score.grade})${report.score.cappedBy ? `, held down because ${report.score.cappedBy}` : ''}\n  ` + report.score.parts.map((p) => `${p.name} ${p.score}`).join(', '));
     if (report.score.problems.length) {
       console.log('Fix these first:');
@@ -76,7 +77,7 @@ Promise.all([loadAdapter(), profile ? loadProfile(profile) : undefined])
     console.log(`\nResult fingerprint: ${report.fingerprint}`);
     console.log(`Repeat this run:    ${report.run.repeatCommand}`);
     console.log(`\nReport: ${files[0]}`);
-    console.log(`Replay: npm run dev, then open http://localhost:5173/?replay=${files[2].replace(/\\/g, '/')}`);
+    if (watchFlag !== 'true') console.log(`Watch it in the town: add --watch next time, or npx town-tester watch "${files[2].replace(/\\/g, '/')}"`);
     if (compareTo) {
       const before = JSON.parse(readFileSync(compareTo, 'utf8'));
       const c = compareReports(before, report);
@@ -86,6 +87,7 @@ Promise.all([loadAdapter(), profile ? loadProfile(profile) : undefined])
       for (const s of c.summary) console.log(`  - ${s}`);
       console.log(`Comparison: ${file}`);
     }
+    if (watchFlag === 'true') await watch(files[2], { port: port ? Number(port) : undefined, open: noOpen !== 'true' });
   })
   .catch((err) => {
     console.error(err instanceof Error ? err.message : err);

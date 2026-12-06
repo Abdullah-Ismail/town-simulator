@@ -2,7 +2,8 @@
  * town-tester: test any web app with a town of simulated people.
  *
  *   npx town-tester init [--url http://localhost:3000] [--app .]     find the API (or the web pages), write town-test/adapter.ts
- *   npx town-tester run [file] [--days 3] [--url ...] [--profile ...]  run it and write a report
+ *   npx town-tester run [file] [--days 3] [--url ...] [--profile ...]  run it (headless) and write a report
+ *   npx town-tester watch [file.replay.json]                       watch a finished run in the 2.5D town
  *   npx town-tester detect [--url ...] [--app .]                    only show what was found
  *   npx town-tester compare before.json after.json                  what got better or worse
  *   npx town-tester new-profile --name "Lagos, Nigeria"             a town for your own country or city
@@ -10,7 +11,19 @@
  */
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { detect, init, ROOT, run } from '../src/cli/tester';
+import { watch } from '../src/cli/watch';
+
+/** The newest replay file in a results folder. */
+function newestReplay(dir: string): string | undefined {
+  if (!existsSync(dir)) return undefined;
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.replay.json'))
+    .map((f) => join(dir, f))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+}
 
 const [cmd, ...rest] = process.argv.slice(2);
 const args: Record<string, string> = {};
@@ -44,7 +57,12 @@ const HELP = `town-tester: test any web app with a town of simulated people.
   town-tester run      [town-test/adapter.ts] [--days 3] [--url ...] [--profile generic]
                        [--scenario rush|holiday|exam-week|load-10x|bad-internet] [--seed 42]
                        [--headed]  (browser tests: show the browser window)
+                       [--watch]   (afterwards, open the 2.5D town and play the run back)
                        Runs the town against your app and writes an HTML report with a score.
+                       Runs are headless (no window) by default, so they work on servers and CI.
+  town-tester watch    [town-test/results/<run>.replay.json] [--port 4173] [--no-open]
+                       Opens the 2.5D town in your browser and plays a finished run back.
+                       With no file, plays the newest run.
   town-tester detect   [--url ...] [--app .] [--browser]
                                                     Shows what init would find, writes nothing.
   town-tester compare  before.json after.json      What got better or worse between two runs.
@@ -94,6 +112,14 @@ async function main() {
         headed: args.headed === 'true',
       });
       console.log('\n' + r.summary.join('\n'));
+      if (args.watch === 'true' && r.files.replay) await watch(r.files.replay, { port: args.port ? Number(args.port) : undefined, open: args['no-open'] !== 'true' });
+      else if (r.files.replay) console.log(`Watch it in the town: npx town-tester watch "${r.files.replay.replace(/\\/g, '/')}"`);
+      return;
+    }
+    case 'watch': {
+      const file = positional[0] ?? args.file ?? newestReplay(resolve(args.out ?? 'town-test/results'));
+      if (!file) throw new Error('No replay file found. Run a test first (npx town-tester run), or pass the path to a .replay.json file.');
+      await watch(file, { port: args.port ? Number(args.port) : undefined, open: args['no-open'] !== 'true' });
       return;
     }
     case 'compare':

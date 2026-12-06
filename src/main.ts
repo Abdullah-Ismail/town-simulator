@@ -5,6 +5,7 @@ import type { ReplayFile } from './integration/replay';
 import { IsoScene } from './render/IsoScene';
 import { TownScene } from './render/TownScene';
 import { symptomChecker } from './sim/plugins/examples/symptomChecker';
+import { PROFILES } from './sim/profiles';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import { ReplayBar } from './ui/replayBar';
@@ -23,7 +24,10 @@ function boot(replay?: ReplayFile): void {
 
   let world: World;
   if (replay) {
-    world = new World({ ...replay.world, plugins: [] });
+    // A town made from the developer's own profile file cannot be rebuilt here: show the generic town instead.
+    const known = PROFILES[replay.world.profile];
+    if (!known) console.warn(`This run used the town profile "${replay.world.profile}", which the viewer does not have. Showing the generic town; the people and events are the run's own.`);
+    world = new World({ ...replay.world, profile: known ? replay.world.profile : 'generic', plugins: [] });
   } else {
     const seed = Number(params.get('seed') ?? 42);
     const population = Number(params.get('pop') ?? 100);
