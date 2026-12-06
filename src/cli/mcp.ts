@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { PROFILES } from '../sim/profiles';
 import { DEFAULT_TEST, detect, explainReport, init, ROOT, run } from './tester';
 import type { RunReport } from '../integration/report';
+import { ideasMarkdown } from '../integration/ideas';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const fail = (e: unknown) => ({ content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true });
@@ -30,6 +31,8 @@ function reportDigest(r: RunReport): object {
     tasks: r.adapter.tasks,
     // Steps to reproduce each problem (screenshots are in the HTML report and next to the .bugs.md file).
     bugs: (r.adapter.bugs ?? []).map(({ screenshot: _s, ...b }) => b),
+    // What residents wished for, most asked first (the resident_ideas tool gives the full brief).
+    ideas: (r.adapter.ideas ?? []).slice(0, 10).map(({ residentIds: _r, key: _k, ...i }) => i),
     api: { calls: r.api.calls, errors: r.api.errors, routes: r.api.byRoute.slice(0, 20) },
     fingerprint: r.fingerprint,
     repeat: r.run.repeatCommand,
@@ -37,7 +40,7 @@ function reportDigest(r: RunReport): object {
 }
 
 export function createServer(): McpServer {
-  const server = new McpServer({ name: 'town-tester', version: '0.3.0' });
+  const server = new McpServer({ name: 'town-tester', version: '0.4.0' });
   const inApp = (app: string | undefined, file: string | undefined) => resolve(app ?? '.', file ?? DEFAULT_TEST);
 
   server.registerTool(
@@ -102,11 +105,12 @@ export function createServer(): McpServer {
         profile: z.string().optional().describe('Town profile: generic (default), iraq, erbil, turkey, or a path to a profile file'),
         scenario: z.string().optional().describe('Stress: rush, holiday, exam-week, load-10x, bad-internet (comma-separated)'),
         seed: z.number().int().optional().describe('Same seed, same town (default 42)'),
+        ideas: z.enum(['notes', 'ai', 'off']).optional().describe('Resident ideas: notes (default, free, from where residents got stuck), ai (a few residents also think it through with Claude; needs ANTHROPIC_API_KEY and costs API credits), off'),
       },
     },
-    async ({ app_dir, test_file, url, days, profile, scenario, seed }) => {
+    async ({ app_dir, test_file, url, days, profile, scenario, seed, ideas }) => {
       try {
-        const r = await run({ file: inApp(app_dir, test_file), url, days, profile, scenario, seed, quiet: true, out: resolve(app_dir ?? '.', 'town-test/results') });
+        const r = await run({ file: inApp(app_dir, test_file), url, days, profile, scenario, seed, ideas, quiet: true, out: resolve(app_dir ?? '.', 'town-test/results') });
         return text(`${r.summary.join('\n')}\n\nDetails (JSON report: ${r.files.json}):\n${JSON.stringify(reportDigest(r.report), null, 2)}`);
       } catch (e) {
         return fail(e);
@@ -125,6 +129,24 @@ export function createServer(): McpServer {
       try {
         if (!existsSync(json_file)) return fail(`No report at ${json_file}.`);
         return text(JSON.stringify(reportDigest(JSON.parse(readFileSync(json_file, 'utf8')) as RunReport), null, 2));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'resident_ideas',
+    {
+      title: 'What residents wished the app did',
+      description:
+        'The improvement ideas from a finished run, ranked by how many residents raised each one, with their words, who they were and the evidence (steps, errors, bug report numbers). Use it after run_test: read the app\'s code, then turn the top ideas into a plan for each (files to change, steps, how to test, size), most votes first, and offer to build the best one.',
+      inputSchema: { json_file: z.string().describe('Path of the .json report written by run_test') },
+    },
+    async ({ json_file }) => {
+      try {
+        if (!existsSync(json_file)) return fail(`No report at ${json_file}.`);
+        return text(ideasMarkdown(JSON.parse(readFileSync(json_file, 'utf8')) as RunReport));
       } catch (e) {
         return fail(e);
       }

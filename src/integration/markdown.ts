@@ -37,6 +37,12 @@ export function reportMarkdown(r: RunReport, opts: { before?: RunReport; reportU
     for (const b of bugs.slice(0, 3)) out.push(`<details><summary>${b.title.replace(/</g, '&lt;')} (${b.count}×)</summary>`, '', bugMarkdown(b, r, { heading: '####' }), '</details>');
     if (bugs.length > 3) out.push('', `${bugs.length - 3} more in the report's \`.bugs.md\` file.`);
   }
+  const ideas = r.adapter.ideas ?? [];
+  if (ideas.length) {
+    out.push('', '### What residents wished for', '');
+    for (const i of ideas.slice(0, 3)) out.push(`- **${i.title}** (${i.votes} resident${i.votes === 1 ? '' : 's'}): ${i.wish}`);
+    out.push('', `All ideas, with a brief for your AI assistant, are in the report's \`.ideas.md\` file.`);
+  }
   if (r.findings.length) {
     out.push('', '<details><summary>What stood out</summary>', '');
     for (const f of r.findings) out.push(`- ${f}`);

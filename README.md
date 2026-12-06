@@ -38,6 +38,10 @@ On top of the usual report you get phone vs computer success, JavaScript errors,
 
 Browser testing is new in 0.3.0; until that version is on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester` to get it.
 
+### What residents wish your app did
+
+Residents also say what they **wish the app did**: every run ranks their ideas by how many residents asked ("Show 'Enrol' on phone screens: 8 residents, all on a phone"), with their words and the evidence, in `<run>.ideas.md`. Give that file to your AI assistant (or use the MCP tool `resident_ideas`) and it turns each idea into a plan for your code. Free, no API key. With a Claude API key, `--ideas ai` lets a few residents think the app through in their own voice too. See [docs/resident-ideas.md](docs/resident-ideas.md).
+
 ### On every pull request
 
 ```bash
@@ -57,7 +61,7 @@ Other commands: `npx town-tester detect` (show what was found, write nothing), `
   { "mcpServers": { "town-tester": { "command": "npx", "args": ["-y", "town-tester", "mcp"] } } }
   ```
 
-  Tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide` (`create_test` with `browser: true` writes a browser test).
+  Tools: `detect_api`, `create_test`, `run_test`, `read_report`, `resident_ideas`, `list_town_profiles`, `guide` (`create_test` with `browser: true` writes a browser test).
 - **Claude skill:** [skills/town-tester/SKILL.md](skills/town-tester/SKILL.md).
 
 ## Watch the town (optional)

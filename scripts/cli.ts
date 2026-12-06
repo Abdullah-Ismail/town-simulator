@@ -18,6 +18,7 @@ import { watch } from '../src/cli/watch';
 import { prFromEnv, upsertComment, writeWorkflow, WORKFLOW_FILE } from '../src/cli/github';
 import { reportMarkdown } from '../src/integration/markdown';
 import { bugMarkdown } from '../src/integration/bugs';
+import { ideasMarkdown } from '../src/integration/ideas';
 import type { RunReport } from '../src/integration/report';
 
 /** The newest replay file in a results folder. */
@@ -70,6 +71,9 @@ const HELP = `town-tester: test any web app with a town of simulated people.
                        [--markdown summary.md] (a short summary for a pull request comment)
                        [--min-score 70] (exit with an error below this score, to fail CI)
                        [--compare-to before.json] (show the score change in the summary)
+                       [--ideas ai] (a few residents also think the app through with Claude and
+                       give ideas in their own voice; needs ANTHROPIC_API_KEY. Without it the
+                       ideas come free from the residents' notes.) [--ideas off]
   town-tester watch    [town-test/results/<run>.replay.json] [--port 4173] [--no-open]
                        Opens the 2.5D town in your browser and plays a finished run back.
                        With no file, plays the newest run.
@@ -80,6 +84,8 @@ const HELP = `town-tester: test any web app with a town of simulated people.
                        and a comment with the score (GitHub Actions).
   town-tester comment  summary.md               Post or update the summary on the pull request
                                                 (inside GitHub Actions, with GITHUB_TOKEN).
+  town-tester ideas    [report.json]              What residents wished the app did, ranked by how
+                                                many asked, as a brief for your AI assistant.
   town-tester bugs     [report.json] [--n 1]       List the bugs of a run, or print one as an issue
                                                 (steps to reproduce, the failing request, a curl
                                                 command). Every run also writes <name>.bugs.md.
@@ -128,6 +134,9 @@ async function main() {
         start: args.start,
         strictOrder: args['strict-order'] === 'true',
         headed: args.headed === 'true',
+        ideas: args.ideas === 'ai' || args.ideas === 'off' ? args.ideas : undefined,
+        ideasModel: args['ideas-model'],
+        ideasResidents: args['ideas-residents'] ? Number(args['ideas-residents']) : undefined,
       });
       console.log('\n' + r.summary.join('\n'));
       // Markdown for a pull request comment; on GitHub Actions also the job summary and outputs.
@@ -171,6 +180,13 @@ async function main() {
       const w = writeWorkflow({ app: args.app, start: args.start, url: args.url, test: args.test, force: args.force === 'true' });
       if (!w.written) console.log(`${w.file} already exists, so it was left alone. Pass --force to write a fresh one.`);
       else console.log(`Wrote ${w.file}\nCheck the "start" and "url" lines (and add a database service if your app needs one), then commit it. Every pull request will get a town test and a score comment.`);
+      return;
+    }
+    case 'ideas': {
+      const file = positional[0] ?? args.file ?? newestReport(resolve(args.out ?? 'town-test/results'));
+      if (!file) throw new Error('No report found. Run a test first (npx town-tester run), or pass the path to its .json report.');
+      const report = JSON.parse(readFileSync(file, 'utf8')) as RunReport;
+      console.log(ideasMarkdown(report));
       return;
     }
     case 'bugs': {

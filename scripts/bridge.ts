@@ -63,9 +63,9 @@ async function loadAdapter(): Promise<AppAdapter> {
   return make();
 }
 
-const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, scenario, 'stress-day': stressDay, watch: watchFlag, port, 'no-open': noOpen, ...rest } = args;
+const { adapter: _a, 'adapter-file': adapterFile, days, seed, url, out, profile, start, 'strict-order': strict, 'compare-to': compareTo, scenario, 'stress-day': stressDay, watch: watchFlag, port, 'no-open': noOpen, ideas, 'ideas-model': ideasModel, 'ideas-residents': ideasResidents, ...rest } = args;
 Promise.all([loadAdapter(), profile ? loadProfile(profile) : undefined])
-  .then(([adapter, p]) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile: p?.id, url, start, strictOrder: strict === 'true', scenario, stressDay: stressDay ? Number(stressDay) : undefined, adapterFile, outDir: out, options: rest }))
+  .then(([adapter, p]) => runAdapter(adapter, { days: Number(days ?? 7), seed: Number(seed ?? 42), profile: p?.id, url, start, strictOrder: strict === 'true', scenario, stressDay: stressDay ? Number(stressDay) : undefined, adapterFile, outDir: out, ideas: ideas === 'ai' || ideas === 'off' ? ideas : undefined, ideasModel, ideasResidents: ideasResidents ? Number(ideasResidents) : undefined, options: rest }))
   .then(async ({ report, files }) => {
     console.log(`\nScore: ${report.score.score}/100 (${report.score.grade})${report.score.cappedBy ? `, held down because ${report.score.cappedBy}` : ''}\n  ` + report.score.parts.map((p) => `${p.name} ${p.score}`).join(', '));
     if (report.score.problems.length) {

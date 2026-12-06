@@ -4,6 +4,7 @@ import type { AdapterReport } from './adapter';
 import type { CallRecord } from './http';
 import { scoreRun, type RunScore } from './score';
 import { bugsHtml } from './bugs';
+import { ideasHtml } from './ideas';
 
 /** Report sections every adapter run gets, whatever the app. */
 export interface RunInfo {
@@ -271,6 +272,7 @@ ${r.adapter.tasks?.length ? `<h2>Tasks</h2>${htmlTable(['Task', 'Tried', 'Worked
     stressHtml,
     `<h2>What stood out</h2><ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     ...(r.adapter.bugs?.length ? [`<h2>Bug reports</h2>${bugsHtml(r)}`] : []),
+    ...(r.adapter.ideas?.length ? [`<h2>Resident ideas</h2>${ideasHtml(r.adapter.ideas, r.adapter.ideasNote)}`] : []),
     ...r.adapter.sections.map((s) => `<h2>${esc(s.title)}</h2>${s.html}`),
     r.run.healthOutcomes === false
       ? ''

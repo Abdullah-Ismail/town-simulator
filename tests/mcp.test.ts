@@ -11,7 +11,7 @@ describe('MCP server', () => {
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(b);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['detect_api', 'create_test', 'run_test', 'read_report', 'list_town_profiles', 'guide']);
+    expect(tools.map((t) => t.name)).toEqual(['detect_api', 'create_test', 'run_test', 'read_report', 'resident_ideas', 'list_town_profiles', 'guide']);
     const profiles = await client.callTool({ name: 'list_town_profiles', arguments: {} });
     expect((profiles.content as { text: string }[])[0].text).toContain('generic:');
     const found = await client.callTool({ name: 'detect_api', arguments: { app_dir: 'examples/sample-shop' } });

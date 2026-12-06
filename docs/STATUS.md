@@ -39,6 +39,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Bug reports you can act on**: each problem with the exact steps one resident took (requests with bodies and answers, or browser clicks, typing and pages), a screenshot in browser tests, a curl command and the repeat command; in the HTML report ("Copy as an issue"), `<run>.bugs.md`, `town-tester bugs`, the pull request comment and MCP `read_report` (`src/integration/bugs.ts`).
 
+- **Resident ideas**: ranked wishes from the residents' diaries, free; optional `--ideas ai` with Claude ([resident-ideas.md](resident-ideas.md)). A demo GIF heads the README (`npm run record-demo`).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)

@@ -1,6 +1,6 @@
 {
   "name": "town-tester",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Test any web app with a town of simulated people: finds your API or your web pages, writes a test, runs ~100 residents through it (over the API or in a real browser) and reports what broke.",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "record-demo": "tsx scripts/record-demo.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
