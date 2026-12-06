@@ -7,54 +7,54 @@ branding:
 
 inputs:
   test:
-    description: The town test file, relative to working-directory (make one with `npx town-tester init`).
+    description: 'The town test file, relative to working-directory (make one with `npx town-tester init`).'
     default: town-test/adapter.ts
   url:
-    description: Address where the app answers during the job.
+    description: 'Address where the app answers during the job.'
     default: http://localhost:3000
   start:
-    description: Command that starts the app in the background, run in working-directory (for example `npm start`). Leave empty if an earlier step already started it.
+    description: 'Command that starts the app in the background, run in working-directory (for example `npm start`). Leave empty if an earlier step already started it.'
     default: ''
   wait:
-    description: Seconds to wait for the app to answer at `url` before giving up.
+    description: 'Seconds to wait for the app to answer at `url` before giving up.'
     default: '120'
   days:
-    description: Simulated days to run. 2 is a good pull request check; browser tests take about a minute per day.
+    description: 'Simulated days to run. 2 is a good pull request check; browser tests take about a minute per day.'
     default: '2'
   seed:
-    description: Same seed and same app give the same story.
+    description: 'Same seed and same app give the same story.'
     default: '42'
   profile:
-    description: Town profile (generic, iraq, erbil, turkey or a path to your own file).
+    description: 'Town profile (generic, iraq, erbil, turkey or a path to your own file).'
     default: generic
   scenario:
-    description: Optional stress scenario (rush, holiday, exam-week, load-10x, bad-internet; comma-separate several).
+    description: 'Optional stress scenario (rush, holiday, exam-week, load-10x, bad-internet; comma-separate several).'
     default: ''
   min-score:
-    description: Fail the job when the score is below this (0 = never fail on the score).
+    description: 'Fail the job when the score is below this (0 = never fail on the score).'
     default: '0'
   comment:
-    description: Post the score as a pull request comment (updated on every push). Needs `pull-requests: write`.
+    description: 'Post the score as a pull request comment (updated on every push). Needs `pull-requests: write`.'
     default: 'true'
   browser:
-    description: Install Playwright and Chromium, for tests that use the app's web pages (`a.ui`).
+    description: 'Install Playwright and Chromium, for tests that use the app''s web pages (`a.ui`).'
     default: 'false'
   working-directory:
-    description: Folder of the app (where the test file lives).
+    description: 'Folder of the app (where the test file lives).'
     default: .
   github-token:
-    description: Token used to post the comment.
+    description: 'Token used to post the comment.'
     default: ${{ github.token }}
 
 outputs:
   score:
-    description: The run's score, 0-100.
+    description: 'The run''s score, 0-100.'
     value: ${{ steps.run.outputs.score }}
   grade:
-    description: The grade (Ready, Good with problems, Needs work, Not ready).
+    description: 'The grade (Ready, Good with problems, Needs work, Not ready).'
     value: ${{ steps.run.outputs.grade }}
   report:
-    description: Path of the HTML report.
+    description: 'Path of the HTML report.'
     value: ${{ steps.run.outputs.report }}
 
 runs:
