@@ -13,7 +13,10 @@ You need [Node.js](https://nodejs.org) 20 or newer. Start your app with a **test
 ```bash
 npx town-tester init --url http://localhost:3000   # finds your API and writes town-test/adapter.ts
 npx town-tester run --days 3                       # runs the town and prints the report
+npx town-tester run --days 3 --watch               # same, then watch the run in the 2.5D town
 ```
+
+Runs are **headless** by default: no window opens, so the same command works on a laptop, a server or CI. Add `--watch` when you want to see the town: after the run it opens your browser on a local page that plays the run back, with every app problem marked on the timeline. `npx town-tester watch` replays the newest run again later (or pass a `.replay.json` file).
 
 `init` looks for an OpenAPI document, then scans your source (Next.js, Express, Fastify, Koa, Hono, NestJS, FastAPI, Flask, plain Node), then gently tries the running app to learn how sign-up, login and "create" requests look. The test it writes is a normal TypeScript file you can read and edit. Reports go to `town-test/results/` (add that folder to your `.gitignore`).
 
@@ -49,6 +52,8 @@ Other commands: `npx town-tester detect` (show what was found, write nothing), `
 
 The browser town shows the same residents moving around a 2.5D map. Click anyone to follow them: a speech bubble says what they are doing and the side panel tells their day so far, with a live dashboard and heatmaps.
 
+To watch a test run, add `--watch` to `run` (or use `npx town-tester watch`, see above); nothing else is needed. On CI it is skipped automatically. To explore a live town with no app, or to work on the simulator itself:
+
 ```bash
 git clone https://github.com/Abdullah-Ismail/town-simulator && cd town-simulator
 npm install
@@ -64,7 +69,9 @@ Other commands (inside this repo):
 | `npm run calibrate -- --profile iraq` | Compare a profile's generated towns with its real-world targets |
 | `npm run bridge -- --adapter-file <file> --days 7` | Run the town against an app (what `town-tester run` does) |
 | `npm run bridge -- ... --scenario rush` | Stress test: sale rush, holiday, exam week, 10x users or bad internet ([docs/stress-scenarios.md](docs/stress-scenarios.md)) |
-| `?replay=results/<run>.replay.json` | Play back a finished run in the browser town and jump to each app problem ([docs/replay.md](docs/replay.md)) |
+| `npm run bridge -- ... --watch` | After the run, open the 2.5D town and play it back ([docs/replay.md](docs/replay.md)) |
+| `?replay=results/<run>.replay.json` | Play back a finished run in the `npm run dev` town and jump to each app problem |
+| `npm run build:viewer` | Build the town viewer that `--watch` serves into `viewer/` (done automatically on first use and when packing) |
 | `npm run compare -- before.json after.json` | Compare two runs ([docs/before-after.md](docs/before-after.md)) |
 | `npm run build` | Type check and build a static site into `dist/` |
 

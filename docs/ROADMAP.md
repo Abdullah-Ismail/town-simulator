@@ -23,6 +23,14 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 
 - [x] **12. More country and city profiles.** Two new places, `erbil` (Kurdistan Region of Iraq: Kurdish names and language, smaller families) and `turkey` (a central Turkish town: Mon-Fri week, family health centres, lira), each calibrated to official figures with sources. Every profile can now say how many people use the internet; offline residents never use an app and the report counts them. See [profiles.md](profiles.md).
 
+## Ready for developers
+
+- [x] **13. Headless by default, the town on request.** `run` never opens a window, so it works on servers and CI; `--watch` (or `town-tester watch`) opens the 2.5D town in the browser and plays the run back from a small local server. The town viewer ships prebuilt in the npm package. See [replay.md](replay.md).
+- [ ] **14. GitHub Actions.** A town test on every pull request, with the score posted as a comment.
+- [ ] **15. Bug reports you can act on.** Exact steps to reproduce each finding, a screenshot in browser tests, and issue-ready Markdown.
+- [ ] **16. A demo GIF in the README.**
+- [ ] **17. Resident ideas.** Residents note where they got stuck, confused or gave up; the developer's own AI turns the notes into ranked improvement ideas with a plan (free), or, with an API key, a few residents give ideas in their own voice.
+
 ## Parked
 
 - **Full 3D** (rotating camera, 3D buildings and people). Looks best but costs the most; revisit after the isometric town.
