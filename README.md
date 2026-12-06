@@ -4,7 +4,9 @@
 
 It works with any app that has an HTTP API (Node, Python, Go, anything), and with **any website, even one with no API**: residents then use its pages in a real browser, clicking buttons and filling forms like people, about half of them on a phone. It works with any AI coding assistant (Claude, ChatGPT/Codex, Gemini, Cursor, Copilot), and by hand.
 
-![The town in 2.5D](docs/screenshot-iso.png)
+![Demo: npx town-tester run finds a checkout bug, the town replays the moment a resident got stuck, and the report gives the exact steps to reproduce it](docs/demo.gif)
+
+*A 2-day test of the sample shop: the score and what to fix first, the run played back in the 2.5D town (`--watch`) with a resident stuck at "Pay", and the bug report with the exact requests that failed.*
 
 ## 30-second start
 
