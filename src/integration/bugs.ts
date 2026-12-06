@@ -64,17 +64,19 @@ function lastFailedRequest(b: BugReport): RequestTrace | undefined {
 /** One bug as the body of an issue. `image` is where its screenshot file is, if saved. */
 export function bugMarkdown(b: BugReport, r: Pick<RunReport, 'run' | 'fingerprint'>, opts: { image?: string; heading?: string } = {}): string {
   const out: string[] = [];
-  out.push(`${opts.heading ?? '##'} ${b.title}`, '');
+  const h = opts.heading ?? '##';
+  const sub = h + '#';
+  out.push(`${h} ${b.title}`, '');
   out.push(`**How often:** ${b.count} of ${b.tries} tries of "${b.journey}" (${pct(b.count, b.tries)}%), for ${b.residents} resident${b.residents === 1 ? '' : 's'}. First seen on ${b.when} of a ${r.run.days}-day town test.`);
   const who = [b.who.style, b.who.device && `on a ${b.who.device}`, b.who.types?.length && `(${b.who.types.join(', ')})`].filter(Boolean).join(' ');
   out.push(`**Who hit it first:** ${b.who.name}${who ? `, ${who}` : ''}, account \`${b.who.email}\`.`, '');
-  out.push('### Steps to reproduce', '', ...stepLines(b), '');
-  out.push('### Expected', '', `"${b.step}" works and the journey "${b.journey}" carries on.`, '');
-  out.push('### What happened', '', `${b.error}${b.page ? ` (on ${b.page})` : ''}`, '');
+  out.push(`${sub} Steps to reproduce`, '', ...stepLines(b), '');
+  out.push(`${sub} Expected`, '', `"${b.step}" works and the journey "${b.journey}" carries on.`, '');
+  out.push(`${sub} What happened`, '', `${b.error}${b.page ? ` (on ${b.page})` : ''}`, '');
   if (b.screenshot && opts.image) out.push(`![What ${b.who.name.split(' ')[0]} saw](${opts.image})`, '');
   const q = lastFailedRequest(b);
-  if (q) out.push('### Send the failing request yourself', '', '```bash', curlFor(q, r.run.baseUrl), '```', '');
-  if (r.run.repeatCommand) out.push('### Repeat the whole run', '', 'The same seed gives the same residents doing the same things:', '', '```bash', r.run.repeatCommand, '```', '');
+  if (q) out.push(`${sub} Send the failing request yourself`, '', '```bash', curlFor(q, r.run.baseUrl), '```', '');
+  if (r.run.repeatCommand) out.push(`${sub} Repeat the whole run`, '', 'The same seed gives the same residents doing the same things:', '', '```bash', r.run.repeatCommand, '```', '');
   out.push(`<sub>Found by town-tester · ${r.run.adapterName} · fingerprint ${r.fingerprint}</sub>`);
   return out.join('\n') + '\n';
 }

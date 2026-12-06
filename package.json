@@ -19,7 +19,8 @@
     "new-test": "tsx scripts/new-test.ts",
     "compare": "tsx scripts/compare.ts",
     "new-profile": "tsx scripts/new-profile.ts",
-    "town-tester": "node bin/town-tester.mjs"
+    "town-tester": "node bin/town-tester.mjs",
+    "record-demo": "tsx scripts/record-demo.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
