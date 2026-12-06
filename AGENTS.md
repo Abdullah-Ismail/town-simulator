@@ -131,13 +131,14 @@ Tell the user, briefly and in plain words:
 2. **What worked**: journeys with a high success rate.
 3. **Where people got stuck**: for each failing journey, the step, how often, and the error. Open the app's code for that route and say what the likely cause is (file and line). Separate real bugs from realistic outcomes (out of stock, wrong password). The run also writes `<run>.bugs.md`: each bug with the exact steps one resident took (requests with bodies and answers, or clicks, typing and pages), a screenshot in browser tests, a curl command and the repeat command. Use it to reproduce the bug yourself, and offer it to the user as ready-made issues (`npx town-tester bugs --n 1` prints one).
 4. **API health**: routes with errors, and slow ones. For browser tests also: phone vs computer, JavaScript errors, broken links, and the screenshots of where people got stuck.
-5. **Next step**: offer to fix the bugs and rerun with the "Repeat this run" command plus `--compare-to <first run's .json>`, which shows what got better and anything that got worse.
+5. **What residents wished for**: the run also writes `<run>.ideas.md` (or use the MCP tool `resident_ideas`): improvement ideas ranked by how many residents raised them, with their words and the evidence. Read the app's code and turn the top three into short plans (files to change, steps, how to test, size), and offer to build the best one. With a Claude API key, `--ideas ai` also lets a few residents think the app through in their own voice (it costs API credits, so only when the user wants it).
+6. **Next step**: offer to fix the bugs and rerun with the "Repeat this run" command plus `--compare-to <first run's .json>`, which shows what got better and anything that got worse.
 
 Give them the HTML report. Keep `town-test/adapter.ts` in their project; don't commit `town-test/results/`.
 
 ### MCP server
 
-For AI tools that use MCP, the same steps are tools: `detect_api`, `create_test`, `run_test`, `read_report`, `list_town_profiles`, `guide`. `detect_api` and `create_test` take `browser: true` to use the web pages. Add this server to the tool's MCP settings:
+For AI tools that use MCP, the same steps are tools: `detect_api`, `create_test`, `run_test`, `read_report`, `resident_ideas`, `list_town_profiles`, `guide`. `detect_api` and `create_test` take `browser: true` to use the web pages. Add this server to the tool's MCP settings:
 
 ```json
 { "mcpServers": { "town-tester": { "command": "npx", "args": ["-y", "town-tester", "mcp"] } } }

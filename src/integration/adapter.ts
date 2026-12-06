@@ -100,6 +100,12 @@ export interface AdapterReport {
   timeline?: { at: number; ok: boolean }[];
   /** Bugs written up with steps to reproduce, biggest first. */
   bugs?: BugReport[];
+  /** What residents wished the app did, most asked first (see ideas.ts). */
+  ideas?: import('./ideas').Idea[];
+  /** One line on how the ideas were made (notes only, or with residents thinking through AI). */
+  ideasNote?: string;
+  /** The residents who used the app, for residents thinking with AI (--ideas ai). */
+  voices?: import('./ideas').ResidentVoice[];
   /** Extra HTML sections (already escaped). */
   sections: { title: string; html: string }[];
   /** Raw data saved in the JSON output. */

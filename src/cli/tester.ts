@@ -172,7 +172,7 @@ export async function loadAdapterFile(file: string): Promise<AppAdapter> {
 
 export interface RunResult {
   report: RunReport;
-  files: { html: string; json: string; replay?: string; bugs?: string };
+  files: { html: string; json: string; replay?: string; bugs?: string; ideas?: string };
   /** Plain-language summary: score, what to fix, what stood out, hints. */
   summary: string[];
 }
@@ -190,6 +190,10 @@ export async function run(opts: {
   quiet?: boolean;
   /** Show the browser window for browser tests. */
   headed?: boolean;
+  /** Resident ideas: 'notes' (default, free), 'ai' (a few residents think it through with Claude; needs a key) or 'off'. */
+  ideas?: 'notes' | 'ai' | 'off';
+  ideasModel?: string;
+  ideasResidents?: number;
   options?: Record<string, string>;
 }): Promise<RunResult> {
   const file = resolve(opts.file ?? DEFAULT_TEST);
@@ -207,6 +211,9 @@ export async function run(opts: {
       scenario: opts.scenario,
       adapterFile: relative(process.cwd(), file),
       via: 'cli',
+      ideas: opts.ideas,
+      ideasModel: opts.ideasModel,
+      ideasResidents: opts.ideasResidents,
       outDir: opts.out ?? 'town-test/results',
       options: { ...opts.options, ...(opts.headed ? { headed: 'true' } : {}) },
       log: opts.quiet ? () => {} : undefined,
@@ -231,7 +238,13 @@ export async function run(opts: {
   summary.push(`Report: ${files[0]}`);
   const bugsFile = files.find((f) => f.endsWith('.bugs.md'));
   if (bugsFile) summary.push(`Bug reports with steps to reproduce (ready to paste into issues): ${bugsFile}`);
-  return { report, files: { html: files[0], json: files[1], replay: files[2], bugs: bugsFile }, summary };
+  const ideasFile = files.find((f) => f.endsWith('.ideas.md'));
+  const ideas = report.adapter.ideas ?? [];
+  if (ideas.length) {
+    summary.push('What residents wished for:', ...ideas.slice(0, 3).map((i) => `  - ${i.title} (${i.votes} resident${i.votes === 1 ? '' : 's'})`));
+    if (ideasFile) summary.push(`All resident ideas, with a brief for your AI assistant to plan each one: ${ideasFile}`);
+  }
+  return { report, files: { html: files[0], json: files[1], replay: files[2], bugs: bugsFile, ideas: ideasFile }, summary };
 }
 
 /** Turn a low-level error into something a person can act on. */

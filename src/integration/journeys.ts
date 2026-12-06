@@ -36,6 +36,7 @@ import { SessionPool } from './http';
 import { TaskQueue } from './queue';
 import { languageName, stars, userStyle, type PersonaId, type UserStyle } from './personas';
 import { esc, fmt, htmlTable } from './report';
+import { ideasFromNotes, type DiaryEntry, type ResidentVoice } from './ideas';
 import { BrowserPool, deviceFor, makeUi, type BrowserOptions, type Device, type Ui } from './browser';
 import { membership, staff, townInfo, USER_TYPES, type Detail, type Membership, type TownInfo, type UserType } from './usertypes';
 
@@ -235,6 +236,8 @@ class StepFailed extends Error {
   constructor(
     readonly step: string,
     readonly reason: string,
+    /** HTTP status when the app answered with an error. */
+    readonly status?: number,
   ) {
     super(`${step}: ${reason}`);
   }
@@ -283,6 +286,17 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   let simple = spec.behaviour === 'simple';
   const styles = new Map<number, UserStyle>();
   const people = new Map<number, { tries: number; failed: number; complaint?: string }>();
+  // Each resident's diary of what they tried, for resident ideas.
+  const diaries = new Map<number, DiaryEntry[]>();
+  const residentsSeen = new Map<number, Readonly<Resident>>();
+  const whenNow = (min: number) => `day ${Math.floor(min / 1440) + 1}, ${String(Math.floor((min % 1440) / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  const write = (r: Readonly<Resident>, e: DiaryEntry) => {
+    residentsSeen.set(r.id, r);
+    const d = diaries.get(r.id) ?? [];
+    d.push(e);
+    if (d.length > 12) d.splice(d.findIndex((x) => x.ok) >= 0 ? d.findIndex((x) => x.ok) : 0, 1);
+    diaries.set(r.id, d);
+  };
   // One written-up example per journey, step and kind of error.
   const bugs = new Map<string, { journey: string; step: string; error: string; count: number; residents: Set<number>; example: Omit<BugReport, 'title' | 'journey' | 'step' | 'error' | 'count' | 'tries' | 'residents'> }>();
   const quit = new Set<number>();
@@ -433,7 +447,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           if (!res.ok) {
             mark(name, false);
             noteStep(false, res.error ?? `HTTP ${res.status}`);
-            throw new StepFailed(name, res.error ?? `HTTP ${res.status}`);
+            throw new StepFailed(name, res.error ?? `HTTP ${res.status}`, res.status);
           }
           if (expect) {
             let verdict: boolean | string;
@@ -465,6 +479,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         if (!d) done.set(r.id, (d = new Set()));
         d.add(j.name);
         ctx.world.emit({ type: 'app.used', residentId: r.id, appId: spec.id, detail: j.name });
+        write(r, { journey: j.name, ok: true, when: whenNow(ctx.world.clock.minute) });
         if (ui) pool!.tally(actor.device, r.id, true);
       } catch (err) {
         if (err instanceof Skipped) {
@@ -487,6 +502,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           ctx.world.emit({ type: 'custom', source: spec.id, message: `${r.firstName} ${r.lastName} stopped using ${spec.name} after ${person.failed} failed tries`, data: { residentId: r.id } });
         }
         if (!(err instanceof StepFailed) && adapterBugs.length < 20) adapterBugs.push(`${j.name}: ${reason}`);
+        write(r, { journey: j.name, ok: false, step, error: reason, status: err instanceof StepFailed ? err.status : undefined, when: whenNow(ctx.world.clock.minute) });
         const key = `${j.name}\u0000${step}\u0000${errorKind(reason)}`;
         let bug = bugs.get(key);
         if (!bug) {
@@ -818,9 +834,31 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
             page: shot?.url ?? b.example.page,
           };
         });
+      const voices: ResidentVoice[] = [...residentsSeen.values()].map((r) => {
+        const st = styleOf(ctx, r);
+        const p = people.get(r.id) ?? { tries: 0, failed: 0 };
+        return {
+          id: r.id,
+          name: `${r.firstName} ${r.lastName}`,
+          age: r.age,
+          job: r.occupation,
+          style: st.label,
+          device: pool ? deviceFor(r, ctx.world.seed, browserOpts.phones) : undefined,
+          types: memberOf(ctx, r).types,
+          reads: st.reads.map(languageName),
+          tries: p.tries,
+          failed: p.failed,
+          gaveUp: quit.has(r.id),
+          diary: diaries.get(r.id) ?? [],
+        };
+      });
+      const ideas = ideasFromNotes(voices, { languageLeftOut: felt.languageLeftOut, bugs: bugList });
       return {
         findings,
         bugs: bugList,
+        ideas,
+        ideasNote: 'From the residents\' own notes: where they got stuck, waited too long, could not find something or gave up.',
+        voices,
         tasks: rs
           .filter((r) => r.started - r.skipped > 0)
           .map((r) => ({ name: r.name, tried: r.started - r.skipped, finished: r.finished, stuckAt: r.stuckAt[0]?.step, topError: r.stuckAt[0]?.topError, failures: r.stuckAt.flatMap((x) => {

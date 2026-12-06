@@ -8,6 +8,8 @@ import { activeStress } from './scenarios';
 import { FRAME_MINUTES, ReplayRecorder } from './replay';
 import { buildRunReport, runReportHtml, type RunReport } from './report';
 import { bugsMarkdown, shotName } from './bugs';
+import { ideasMarkdown } from './ideas';
+import { thinkIdeas, type Think } from './ideasAi';
 
 /** YYYY-MM-DD in local time. */
 export function localDate(d: Date): string {
@@ -40,6 +42,14 @@ export function repeatCommand(adapter: AppAdapter, opts: RunOptions, baseDate: D
 }
 
 export interface RunOptions {
+  /** Resident ideas: from their notes (default, free), also thought through with Claude ('ai', needs a key), or 'off'. */
+  ideas?: 'notes' | 'ai' | 'off';
+  /** Claude model for --ideas ai. */
+  ideasModel?: string;
+  /** How many residents think it through with --ideas ai (default 6). */
+  ideasResidents?: number;
+  /** Replace the Claude call (tests). */
+  think?: Think;
   /** Started from the town-tester command: "repeat this run" then uses it. */
   via?: 'cli' | 'bridge';
   days: number;
@@ -165,6 +175,25 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
       stress: ctx.stress,
     });
 
+    // Smart resident ideas: a few residents think the app through with Claude (needs a key; free ideas stay otherwise).
+    if (opts.ideas === 'ai' && report.adapter.ideas && report.adapter.voices?.length) {
+      try {
+        const smart = await thinkIdeas(report.adapter.voices, report.adapter.ideas, {
+          model: opts.ideasModel,
+          residents: opts.ideasResidents,
+          think: opts.think,
+          app: { name: adapter.name, description: adapter.description, journeys: (report.adapter.tasks ?? []).map((t) => t.name) },
+        });
+        report.adapter.ideas = smart.ideas;
+        report.adapter.ideasNote = `${report.adapter.ideasNote ?? ''} ${smart.note}`.trim();
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        report.adapter.ideasNote = `${report.adapter.ideasNote ?? ''} Residents could not think it through with Claude (${/api.?key|auth|credential|401/i.test(why) ? 'no Claude API key: set ANTHROPIC_API_KEY or run "ant auth login"' : why}), so these are the free ideas only.`.trim();
+        log(`Resident ideas with AI skipped: ${why}`);
+      }
+    }
+    if (opts.ideas === 'off') delete report.adapter.ideas;
+
     const outDir = opts.outDir ?? 'results';
     mkdirSync(outDir, { recursive: true });
     const base = join(outDir, `${adapter.id}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
@@ -183,6 +212,10 @@ export async function runAdapter(adapter: AppAdapter, opts: RunOptions): Promise
     const files = [`${base}.html`, `${base}.json`, `${base}.replay.json`];
     // Issue-ready bug reports, with each screenshot saved as its own file.
     const bugs = report.adapter.bugs ?? [];
+    if (report.adapter.ideas?.length) {
+      writeFileSync(`${base}.ideas.md`, ideasMarkdown(report));
+      files.push(`${base}.ideas.md`);
+    }
     if (bugs.length) {
       const images = bugs.map((b, i) => {
         if (!b.screenshot?.startsWith('data:image/jpeg;base64,')) return undefined;
