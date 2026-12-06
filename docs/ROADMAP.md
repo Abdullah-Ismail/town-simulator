@@ -26,7 +26,7 @@ The town simulator tests **any** web app: a shop, a training app, a booking syst
 ## Ready for developers
 
 - [x] **13. Headless by default, the town on request.** `run` never opens a window, so it works on servers and CI; `--watch` (or `town-tester watch`) opens the 2.5D town in the browser and plays the run back from a small local server. The town viewer ships prebuilt in the npm package. See [replay.md](replay.md).
-- [ ] **14. GitHub Actions.** A town test on every pull request, with the score posted as a comment.
+- [x] **14. GitHub Actions.** `uses: Abdullah-Ismail/town-simulator@main` starts the app, runs the town and posts the score as a pull request comment (updated on every push), with the report as an artifact and an optional `min-score` gate. `town-tester ci` writes the workflow; `run --markdown` and `--min-score` work on any CI. See [github-actions.md](github-actions.md).
 - [ ] **15. Bug reports you can act on.** Exact steps to reproduce each finding, a screenshot in browser tests, and issue-ready Markdown.
 - [ ] **16. A demo GIF in the README.**
 - [ ] **17. Resident ideas.** Residents note where they got stuck, confused or gave up; the developer's own AI turns the notes into ranked improvement ideas with a plan (free), or, with an API key, a few residents give ideas in their own voice.

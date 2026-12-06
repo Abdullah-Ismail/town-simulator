@@ -34,6 +34,14 @@ On top of the usual report you get phone vs computer success, JavaScript errors,
 
 Browser testing is new in 0.3.0; until that version is on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester` to get it.
 
+### On every pull request
+
+```bash
+npx town-tester ci     # writes .github/workflows/town-test.yml
+```
+
+Every pull request then gets a town test and a comment with the score, what to fix first and how each task went, updated on every push. See [docs/github-actions.md](docs/github-actions.md). Anywhere else: `npx town-tester run --markdown summary.md --min-score 70`.
+
 Other commands: `npx town-tester detect` (show what was found, write nothing), `npx town-tester compare before.json after.json` (did a change make things better or worse?), `npx town-tester new-profile --name "Your city"`, `npx town-tester help`.
 
 ## Use it from your AI assistant
