@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memos town run</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--line:#dcdcd6;--card:#fff;--accent:#2f6f5e}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ececea;--muted:#a3a39d;--line:#34342f;--card:#1f1f1d;--accent:#7cc4ad}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 8px;color:var(--accent)}
+.meta{color:var(--muted);font-size:13px}
+table{border-collapse:collapse;width:100%;margin:8px 0;background:var(--card);font-size:14px;display:block;overflow-x:auto}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
+th{font-weight:600;color:var(--muted)}
+li{margin:4px 0}
+pre{background:var(--card);border:1px solid var(--line);padding:8px 10px;overflow-x:auto;font-size:13px;white-space:pre-wrap}
+.fp{font-family:ui-monospace,monospace}
+.score{display:flex;gap:24px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-inline-start:6px solid var(--tone);padding:16px 20px;margin:20px 0 8px}
+.score.good{--tone:#2f8f5b}.score.ok{--tone:#7a9a2e}.score.warn{--tone:#c78a1c}.score.bad{--tone:#c2412d}
+.big{min-width:120px}.num{font-size:48px;font-weight:700;color:var(--tone);line-height:1}.of{color:var(--muted);margin-inline-start:4px}
+.grade{font-weight:600;margin-top:4px}.cap{color:var(--muted);font-size:12px;max-width:180px}
+.parts{flex:1;min-width:260px;display:grid;gap:10px}
+.pname{font-weight:600;font-size:14px}.w{color:var(--muted);font-weight:400;font-size:12px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:3px 0}.bar i{display:block;height:100%;background:var(--tone)}
+.pdetail{color:var(--muted);font-size:13px}
+</style></head><body><main>
+<h1>Memos in the town</h1>
+<p class="meta">3 sim days · seed 42 · fingerprint df15-43da-a5e1 · Generic town · 100 residents, 72 could use the app, 47 did ·
+sim day 1 = 2026-12-08 on the app's calendar · http://localhost:5230 · ran in 4 s</p>
+<section class="score good">
+  <div class="big"><span class="num">100</span><span class="of">/100</span><div class="grade">Ready</div></div>
+  <div class="parts"><div class="part"><div class="pname">Tasks done <span class="w">60%</span></div><div class="bar"><i style="width:100%"></i></div><div class="pdetail">100 · 5 of 5 tasks always worked; average success 100%</div></div><div class="part"><div class="pname">No errors <span class="w">25%</span></div><div class="bar"><i style="width:100%"></i></div><div class="pdetail">100 · 0 of 488 requests to the app failed</div></div><div class="part"><div class="pname">Speed <span class="w">15%</span></div><div class="bar"><i style="width:100%"></i></div><div class="pdetail">100 · 0 of 488 answers took over 1 s</div></div></div>
+</section>
+<p>No problems found in this run.</p>
+<h2>Tasks</h2><table><thead><tr><th>Task</th><th>Tried</th><th>Worked</th><th>Success</th><th>Where it failed</th><th>Most common error</th></tr></thead><tbody><tr><td>Sign up</td><td>47</td><td>47</td><td>100%</td><td></td><td></td></tr><tr><td>Write a memo</td><td>160</td><td>160</td><td>100%</td><td></td><td></td></tr><tr><td>Find a memo by tag</td><td>51</td><td>51</td><td>100%</td><td></td><td></td></tr><tr><td>Edit a memo</td><td>18</td><td>18</td><td>100%</td><td></td><td></td></tr><tr><td>Read the shared feed and comment</td><td>59</td><td>59</td><td>100%</td><td></td><td></td></tr></tbody></table>
+
+<h2>What stood out</h2><ul><li>Sign up: 47 of 47 tries finished (100%) by 47 residents.</li><li>Write a memo: 160 of 160 tries finished (100%) by 46 residents.</li><li>Find a memo by tag: 51 of 51 tries finished (100%) by 32 residents.</li><li>Edit a memo: 18 of 18 tries finished (100%) by 16 residents.</li><li>Read the shared feed and comment: 59 of 59 tries finished (100%) by 33 residents.</li><li>Users rated the app 5 out of 5 on average; 0 of 47 gave up on it after repeated failures.</li><li>The app accepted both taps when users pressed a submit button twice (1 times). Check for duplicate orders or bookings.</li><li>All 488 requests to the app worked.</li></ul>
+<h2>Journeys</h2><ul><li><b>Sign up</b>: Create an account and log in for the first time.</li><li><b>Write a memo</b>: Jot something down with a #tag; about a third are shared with everyone signed in.</li><li><b>Find a memo by tag</b>: Look up their own memos with one #tag.</li><li><b>Edit a memo</b>: Change the text of one of their own memos and pin it.</li><li><b>Read the shared feed and comment</b>: Read what neighbours shared and comment on someone else's memo.</li></ul><table><thead><tr><th>Journey</th><th>Residents</th><th>Tries</th><th>Finished</th><th>Success</th><th>Skipped</th><th>Avg seconds</th><th>Where people got stuck</th></tr></thead><tbody><tr><td>Sign up</td><td>47</td><td>47</td><td>47</td><td>100%</td><td>0</td><td>0.3</td><td>nowhere</td></tr><tr><td>Write a memo</td><td>46</td><td>160</td><td>160</td><td>100%</td><td>0</td><td>0.0</td><td>nowhere</td></tr><tr><td>Find a memo by tag</td><td>32</td><td>51</td><td>51</td><td>100%</td><td>0</td><td>0.0</td><td>nowhere</td></tr><tr><td>Edit a memo</td><td>16</td><td>18</td><td>18</td><td>100%</td><td>0</td><td>0.0</td><td>nowhere</td></tr><tr><td>Read the shared feed and comment</td><td>33</td><td>59</td><td>59</td><td>100%</td><td>0</td><td>0.0</td><td>nowhere</td></tr></tbody></table>
+<h2>How users felt</h2><p>Average rating <b>5 ★★★★★</b> from 47 users who tried something. 0 of 47 stopped using the app after repeated failures.</p><table><thead><tr><th>Kind of user</th><th>Users</th><th>Tries</th><th>Worked</th><th>Success</th><th>Rating</th><th>Gave up</th></tr></thead><tbody><tr><td>Everyday user</td><td>20</td><td>150</td><td>150</td><td>100%</td><td>5</td><td>0</td></tr><tr><td>Impatient</td><td>13</td><td>95</td><td>95</td><td>100%</td><td>5</td><td>0</td></tr><tr><td>Not good with technology</td><td>6</td><td>37</td><td>37</td><td>100%</td><td>5</td><td>0</td></tr><tr><td>Patient and careful</td><td>8</td><td>53</td><td>53</td><td>100%</td><td>5</td><td>0</td></tr></tbody></table><table><thead><tr><th>What users did</th><th>How often</th></tr></thead><tbody><tr><td>Tapped a submit button twice</td><td>1 time; the app accepted both taps 1 time</td></tr></tbody></table>
+<h2>Every step</h2><table><thead><tr><th>Journey</th><th>Step</th><th>Worked</th><th>Failed</th></tr></thead><tbody><tr><td>Sign up</td><td>Create account</td><td>47</td><td>0</td></tr><tr><td>Sign up</td><td>Log in</td><td>47</td><td>0</td></tr><tr><td>Write a memo</td><td>Save the memo</td><td>160</td><td>0</td></tr><tr><td>Find a memo by tag</td><td>Search by tag</td><td>51</td><td>0</td></tr><tr><td>Find a memo by tag</td><td>Only memos with that tag</td><td>51</td><td>0</td></tr><tr><td>Edit a memo</td><td>Save the change</td><td>18</td><td>0</td></tr><tr><td>Edit a memo</td><td>Open it again</td><td>18</td><td>0</td></tr><tr><td>Read the shared feed and comment</td><td>Open the feed</td><td>59</td><td>0</td></tr><tr><td>Read the shared feed and comment</td><td>Shared memos only</td><td>59</td><td>0</td></tr><tr><td>Read the shared feed and comment</td><td>Comment</td><td>59</td><td>0</td></tr><tr><td>Read the shared feed and comment</td><td>React</td><td>28</td><td>0</td></tr></tbody></table>
+
+<h2>App health</h2>
+     <table><thead><tr><th>Route</th><th>Calls</th><th>Errors</th><th>p50 ms</th><th>p95 ms</th><th>Most common error</th></tr></thead><tbody><tr><td>POST /api/v1/memos</td><td>160</td><td>0</td><td>11</td><td>43</td><td></td></tr><tr><td>GET /api/v1/memos</td><td>59</td><td>0</td><td>9</td><td>19</td><td></td></tr><tr><td>POST /api/v1/memos/:memo/comments</td><td>59</td><td>0</td><td>8</td><td>16</td><td></td></tr><tr><td>GET /api/v1/memos?filter</td><td>51</td><td>0</td><td>10</td><td>21</td><td></td></tr><tr><td>POST /api/v1/users</td><td>47</td><td>0</td><td>143</td><td>334</td><td></td></tr><tr><td>POST /api/v1/auth/signin</td><td>47</td><td>0</td><td>128</td><td>170</td><td></td></tr><tr><td>POST /api/v1/memos/:memo/reactions</td><td>29</td><td>0</td><td>3</td><td>13</td><td></td></tr><tr><td>PATCH /api/v1/memos/:memo</td><td>18</td><td>0</td><td>13</td><td>49</td><td></td></tr><tr><td>GET /api/v1/memos/:memo</td><td>18</td><td>0</td><td>2</td><td>4</td><td></td></tr></tbody></table>
+<h2>Repeat this run</h2>
+     <p>Result fingerprint: <b class="fp">df15-43da-a5e1</b>. Running the command below against the app in the same starting state
+     (fresh data, same version) gives the same town and the same fingerprint. After fixing a bug, run it again: if the fingerprint
+     changes, the app now behaves differently, and the sections above show how.</p>
+     <pre>npx town-tester run &quot;../../town-simulator/examples/real-apps/memos/town-test/notes.ts&quot; --days 3 --seed 42 --start 2026-12-08 --url http://localhost:5230</pre>
+</main></body></html>

@@ -315,7 +315,7 @@ export const SUBMIT_WORDS = /\b(pay|order|buy|checkout|check out|submit|send|boo
 /** Buttons that move a form on: if an error message appears after pressing one, the step failed. */
 const SENDS = /\b(pay|order|buy|checkout|check out|submit|send|book|confirm|place|register|sign ?up|sign ?in|log ?in|create|save|post|enrol|enroll|apply|join|subscribe|continue|next|update|add)\b/i;
 /** Where pages usually put error messages. */
-const ERROR_SPOTS = '[role=alert], [aria-live=assertive], .error, .errors, .err, .alert-danger, .alert-error, .invalid-feedback, .field-error, .help-block.error, [class*="error-message"], [class*="text-red-"], [class*="bg-red-"], [class*="text-danger"]';
+const ERROR_SPOTS = '[role=alert], [aria-live=assertive], .error, .errors, .err, .alert-danger, .alert-error, .invalid-feedback, .field-error, .help-block.error, .error-block, .errorlist, .has-error .help-block, [aria-invalid=true] + .help, [class*="error-message"], [class*="text-red-"], [class*="bg-red-"], [class*="text-danger"]';
 const errorTexts = async (p: Page): Promise<string[]> =>
   (await p
     .locator(ERROR_SPOTS)
@@ -328,6 +328,8 @@ const errorTexts = async (p: Page): Promise<string[]> =>
         .filter((t) => t.length > 3),
     )
     .catch(() => [])) as string[];
+/** The menu button small screens show instead of the full menu (☰). */
+const MENU_TOGGLE = '.navbar-toggler, .navbar-burger, .menu-toggle, .hamburger, button[aria-label*="menu" i], button[aria-label*="navigation" i], button[aria-controls][aria-expanded="false"]';
 const LOOKS_LIKE_CSS = /^[.#[]|^[a-z]+[.#[:]|^\/\/|^xpath=|^css=|^text=|^role=/i;
 
 /** What a journey can do in the browser. Every action is one step in the report. */
@@ -378,7 +380,7 @@ export interface UiDeps {
   habits: Rng;
   /** Journey randomness (which link, which option). */
   rng: Rng;
-  counters: { retries: number; retriesThatWorked: number; doubleTaps: number; doubleTapsBothAccepted: number };
+  counters: { retries: number; retriesThatWorked: number; doubleTaps: number; doubleTapsBothAccepted: number; menuOpens?: number };
   /** Run one recorded step; `ms` in the result is the app's own waiting time. */
   step: (name: string, call: () => Promise<ApiResult<unknown>>) => Promise<unknown>;
 }
@@ -409,6 +411,8 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
   const timeout = d.pool.opts.findTimeoutMs ?? 8000;
   let pagePromise: Promise<Page> | undefined;
   let lastField: Locator | undefined;
+  /** The form filled by the last a.ui.form, when the page has several: its own button wins a click. */
+  let lastForm: Locator | undefined;
   const getPage = (): Promise<Page> => (pagePromise ??= d.pool.page(d.resident.id, d.device, d.style.reads, watch).then((p: Page) => (ui._page = p)));
 
   const quiet = async (p: Page) => {
@@ -432,14 +436,17 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     if (LOOKS_LIKE_CSS.test(target)) return [p.locator(target)];
     const exact = { name: target, exact: true };
     const loose = { name: target };
+    // Buttons before links: a "Register" button under the form wins over the "Register" link in the menu.
     return [
-      p.getByRole('button', exact).or(p.getByRole('link', exact)).or(p.locator(`input[type=submit][value="${target.replace(/"/g, '\\"')}"]`)),
-      p.getByRole('button', loose).or(p.getByRole('link', loose)).or(p.getByRole('menuitem', loose)).or(p.getByRole('tab', loose)),
+      p.getByRole('button', exact).or(p.locator(`input[type=submit][value="${target.replace(/"/g, '\\"')}"]`)),
+      p.getByRole('link', exact),
+      p.getByRole('button', loose).or(p.getByRole('menuitem', loose)).or(p.getByRole('tab', loose)),
+      p.getByRole('link', loose),
       p.getByText(target, { exact: true }),
       p.getByText(target),
     ];
   };
-  const fields = (p: Page, field: string): Locator[] => {
+  const fields = (p: Page | Locator, field: string): Locator[] => {
     if (LOOKS_LIKE_CSS.test(field)) return [p.locator(field)];
     const q = field.replace(/"/g, '\\"');
     return [
@@ -456,6 +463,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
   /** The first candidate with something visible, waiting up to the find timeout. Throws a plain message when nothing shows up. */
   const find = async (p: Page, candidates: Locator[], missing: string, all = false): Promise<Locator> => {
     const start = Date.now();
+    let openedMenu = false;
     for (;;) {
       for (const c of candidates) {
         const v = c.filter({ visible: true });
@@ -464,6 +472,22 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       const waited = Date.now() - start;
       // Something hidden that stays hidden for a few seconds is not going to appear: stop looking sooner.
       const hiddenThere = waited > Math.min(timeout, 2500) && (await Promise.all(candidates.map((c) => c.count().catch(() => 0)))).some((n) => n > 0);
+      // On a phone, people open the menu (the ☰ button) to find what the small screen tucks away.
+      if (hiddenThere && !openedMenu) {
+        openedMenu = true;
+        // A page can have several (account menu, main menu): open each until the thing shows up.
+        const toggles = p.locator(MENU_TOGGLE).filter({ visible: true });
+        let shows = false;
+        for (let i = 0; i < Math.min(3, await toggles.count().catch(() => 0)) && !shows; i++) {
+          if (!(await toggles.nth(i).click({ timeout: 2000 }).then(() => true, () => false))) continue;
+          await p.waitForTimeout(400);
+          for (const c of candidates) if ((await c.filter({ visible: true }).count().catch(() => 0)) > 0) shows = true;
+        }
+        if (shows) {
+          d.counters.menuOpens = (d.counters.menuOpens ?? 0) + 1;
+          continue;
+        }
+      }
       if (waited > timeout || hiddenThere) {
         // There but not shown: say so, it is usually a layout problem on this screen size.
         for (const c of candidates)
@@ -513,6 +537,8 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
         } catch (e) {
           res = e instanceof UiFailure ? { ok: false, status: e.status, error: e.message } : { ok: false, status: 1, error: explainBrowserError(e, 'it') };
         }
+        // A retry that sent nothing (the form came back empty after going back) did not work: the first failure stands.
+        if (attempt > 0 && res.ok && first && !nav && watch.posts === 0 && !watch.seen.some((x) => x.type === 'document')) return first;
         if (attempt > 0 && res.ok) d.counters.retriesThatWorked++;
         // After a retry fails, report what went wrong the first time: that is the real problem.
         if (!res.ok && first) return { ...first, ms: Math.max(first.ms ?? 0, res.ms ?? 0) };
@@ -561,6 +587,7 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
       await act(named(step, `Open ${path}`),
         async (p) => {
           ui._page = p;
+          lastForm = undefined;
           await p.goto(path, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((e: unknown) => {
             throw new UiFailure(0, explainBrowserError(e, 'the page'));
           });
@@ -571,7 +598,9 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     async click(target: string, step?: string, opts?: { submit?: boolean }) {
       await act(named(step, `Click "${target}"`), async (p) => {
         ui._page = p;
-        const el = await find(p, clickables(p, target), `could not find "${target}" on ${ui.path()}`);
+        const own = lastForm && !LOOKS_LIKE_CSS.test(target) ? [lastForm.getByRole('button', { name: target, exact: true })] : [];
+        lastForm = undefined;
+        const el = await find(p, [...own, ...clickables(p, target)], `could not find "${target}" on ${ui.path()}`);
         const sends = opts?.submit ?? SENDS.test(target);
         const before = sends ? new Set((await errorTexts(p)).map((t) => t.trim().replace(/\s+/g, ' '))) : undefined;
         const url = p.url();
@@ -628,7 +657,10 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     async form(values: Record<string, string>, step?: string) {
       await act(named(step, `Fill in ${Object.keys(values).join(', ')}`, `Fill in ${Object.entries(values).map(([k, v]) => `${k}: ${shown(v)}`).join(', ')}`), async (p) => {
         ui._page = p;
-        for (const [field, value] of Object.entries(values)) await typeInto(p, field, value);
+        // Two forms on one page (log in and sign up side by side) often share labels: fill the one that has every field.
+        const scope = await formWith(p, Object.keys(values));
+        for (const [field, value] of Object.entries(values)) await typeInto(p, field, value, scope);
+        lastForm = scope;
       });
     },
     async select(field: string, option?: string, step?: string) {
@@ -705,8 +737,27 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     },
   };
 
-  async function typeInto(p: Page, field: string, value: string) {
-    const el = await find(p, fields(p, field), `could not find the "${field}" field on ${ui.path()}`);
+  /** The one form on the page that holds all these fields, when there are several forms. */
+  async function formWith(p: Page, keys: string[]): Promise<Locator | undefined> {
+    if (keys.length < 2 || keys.some((k) => LOOKS_LIKE_CSS.test(k))) return undefined;
+    const forms = p.locator('form');
+    const n = await forms.count().catch(() => 0);
+    if (n < 2) return undefined;
+    for (let i = 0; i < n; i++) {
+      const f = forms.nth(i);
+      let all = true;
+      for (const k of keys) {
+        let hit = false;
+        for (const c of fields(f, k).slice(0, 2)) if ((await c.filter({ visible: true }).count().catch(() => 0)) > 0) { hit = true; break; }
+        if (!hit) { all = false; break; }
+      }
+      if (all) return f;
+    }
+    return undefined;
+  }
+
+  async function typeInto(p: Page, field: string, value: string, scope?: Locator) {
+    const el = await find(p, fields(scope ?? p, field), `could not find the "${field}" field on ${ui.path()}`);
     const tag: string = await el.evaluate((e: Element) => `${e.tagName.toLowerCase()}:${(e as HTMLInputElement).type ?? ''}`);
     if (tag.startsWith('select')) await el.selectOption({ label: value }).catch(() => el.selectOption(value));
     else if (/:(checkbox|radio)$/.test(tag)) {
@@ -721,7 +772,10 @@ export function makeUi(d: UiDeps): Ui & { _page?: Page; _close(): Promise<void>;
     // Moving to another page means it went through; a message on the same page means it did not.
     if (p.url() !== url) return;
     const now = (await errorTexts(p)).map((t) => t.trim().replace(/\s+/g, ' ')).filter((t) => t && t.length < 300 && !before.has(t));
-    if (now.length) throw new UiFailure(1, `the page said: "${now[0].slice(0, 150)}"`);
+    if (!now.length) return;
+    // A general banner ("Please fix the errors below") says less than the message next to the field: show both.
+    const said = [...new Set(now)].slice(0, 2).map((t) => `"${t.slice(0, 150)}"`);
+    throw new UiFailure(1, `the page said: ${said.join(' and ')}`);
   }
 
   async function tap(_p: Page, el: Locator, submit: boolean) {

@@ -77,6 +77,8 @@ export interface SiteMap {
   words: string[];
   /** The page with the log-in form, if any. */
   loginPage?: string;
+  /** After signing up, the site sent the new user to the log-in page. */
+  loginAfterSignup?: boolean;
   signedUp?: { email: string; password: string };
   /** Fields whose label is not linked to them, by page: a problem for screen readers. */
   unlabelled: { page: string; fields: string[] }[];
@@ -188,7 +190,8 @@ function readPage(): RawPage {
   const titleOf = (e: Element | null) => clean((e as HTMLElement | null)?.innerText ?? e?.textContent);
   return {
     title: document.title,
-    h1: titleOf(document.querySelector('h1')),
+    // The page's own heading, not a site name in the menu bar.
+    h1: titleOf([...document.querySelectorAll('h1')].find((h) => !h.closest('nav, [role=navigation]')) ?? document.querySelector('h1')),
     links: [...document.querySelectorAll('a[href]')].filter(shown).map((a) => ({ text: clean(a.textContent), href: (a as HTMLAnchorElement).href })),
     forms,
     buttons: [...document.querySelectorAll('button, [role=button], input[type=submit]')]
@@ -235,8 +238,10 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
       const perPattern = new Map<string, number>();
       const before = new Set(map.pages.map((p) => p.path));
       let visited = 0;
-      while (queue.length && visited < max) {
-        const path = queue.shift()!;
+      // Logged in: pages not seen before (account, orders, settings) come before the ones already mapped.
+      const later: string[] = [];
+      while ((queue.length || later.length) && visited < max) {
+        const path = (queue.length ? queue.shift() : later.shift())!;
         if (done.has(path)) continue;
         done.add(path);
         const pattern = routeOf('GET', path);
@@ -262,7 +267,9 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
           continue;
         }
         const redirectedToLogin = here !== path && raw.forms.some((f) => f.fields.some(isPassword));
-        if (!map.pages.some((p) => p.path === here)) map.pages.push({ path: here, title: raw.h1 || raw.title, status, needsLogin: loggedIn && !before.has(here) && !redirectedToLogin });
+        // A page first seen logged in is members-only only if a visitor without an account cannot open it.
+        const membersOnly = loggedIn && !before.has(here) && !(await opensWithoutLogin(base + here + landed.search));
+        if (!map.pages.some((p) => p.path === here)) map.pages.push({ path: here, title: raw.h1 || raw.title, status, needsLogin: membersOnly && !redirectedToLogin });
         if (redirectedToLogin && !loggedIn) map.pages.push({ path, title: '(needs log-in)', status, needsLogin: true });
         for (const f of raw.forms) {
           if (!f.submit && !f.fields.length) continue;
@@ -283,7 +290,7 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
           let kind = kindOf(f, { path: here, title: raw.title }, steps);
           // A password form behind the login is "change password", not a log-in.
           if (kind === 'login' && loggedIn && !before.has(here)) kind = 'other';
-          map.forms.push({ page: here, title: f.title || raw.h1 || raw.title, kind, method: f.method, fields: f.fields, submit: f.submit, needsLogin: loggedIn && !before.has(here), ...(steps.length ? { steps } : {}) });
+          map.forms.push({ page: here, title: f.title || raw.h1 || raw.title, kind, method: f.method, fields: f.fields, submit: f.submit, needsLogin: membersOnly, ...(steps.length ? { steps } : {}) });
           const unlinked = [...f.fields, ...steps.flatMap((x) => x.fields)].filter((x) => x.unlinkedLabel).map((x) => x.key);
           if (unlinked.length && !map.unlabelled.some((u) => u.page === here)) map.unlabelled.push({ page: here, fields: unlinked });
           if (kind === 'login') map.loginPage ??= here;
@@ -306,16 +313,26 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
           const pat = routeOf('GET', u.pathname);
           if (!linked.has(pat)) linked.set(pat, new Set());
           linked.get(pat)!.add(u.pathname);
-          if (!done.has(u.pathname) && !queue.includes(u.pathname)) queue.push(u.pathname);
+          if (!done.has(u.pathname) && !queue.includes(u.pathname) && !later.includes(u.pathname)) (loggedIn && before.has(u.pathname) ? later : queue).push(u.pathname);
         }
       }
       await page.close();
     };
 
     /** Fill a form step with plain values (the explorer's own test data). */
-    const fillStep = async (page: any, fields: SiteField[], w: Who) => {
+    const fillStep = async (page: any, fields: SiteField[], w: Who, submit?: string) => {
+      // Pages with two forms (log in and sign up side by side) share field names: fill the form that has this button.
+      let scope = page;
+      if (submit) {
+        const form = page
+          .getByRole('button', { name: submit, exact: true })
+          .or(page.locator(`input[type=submit][value="${submit.replace(/"/g, '\\"')}"]`))
+          .first()
+          .locator('xpath=ancestor::form[1]');
+        if ((await form.count().catch(() => 0)) > 0) scope = form;
+      }
       for (const f of fields) {
-        const el = locateField(page, f);
+        const el = locateField(scope, f);
         try {
           if (f.type === 'checkbox') {
             if (f.required) await el.check({ timeout: 3000 });
@@ -349,7 +366,7 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
         let current: { fields: SiteField[]; submit: string } = first;
         const w = probeWho();
         for (let i = 0; i < 5 && NEXT_STEP.test(current.submit); i++) {
-          await fillStep(page, current.fields, w);
+          await fillStep(page, current.fields, w, current.submit);
           await press(page, current.submit);
           const raw: RawPage = await page.evaluate(readPage);
           const next = raw.forms.find((f) => f.submit && f.fields.length && f.fields.map((x) => x.key).join() !== current.fields.map((x) => x.key).join());
@@ -382,16 +399,27 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
         await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
         const screens = [{ fields: signup.fields, submit: signup.submit }, ...(signup.steps ?? [])];
         for (const sc of screens.slice(0, -1)) {
-          await fillStep(page, sc.fields, w);
+          await fillStep(page, sc.fields, w, sc.submit);
           await press(page, sc.submit);
         }
         const last = screens[screens.length - 1];
-        await fillStep(page, last.fields, w);
+        await fillStep(page, last.fields, w, last.submit);
         const before = page.url();
         await press(page, last.submit);
         await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
         await page.waitForTimeout(1000);
-        const still = page.url() === before && (await page.getByRole('button', { name: last.submit, exact: true }).filter({ visible: true }).count()) > 0;
+        let still = page.url() === before && (await page.getByRole('button', { name: last.submit, exact: true }).filter({ visible: true }).count()) > 0;
+        // Sent back to a page that holds both forms (sign up and log in): try logging in with the new account.
+        const login = map.forms.find((f) => f.kind === 'login');
+        if (still && login && new URL(page.url()).pathname === login.page) {
+          await fillStep(page, login.fields, w, login.submit);
+          await press(page, login.submit || 'Log in');
+          await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+          if (new URL(page.url()).pathname !== login.page) {
+            still = false;
+            map.loginAfterSignup = true;
+          }
+        }
         if (still) {
           const said = (await page.locator('[role=alert], .error, .err, [class*="error"], [class*="red-"]').filter({ visible: true }).first().innerText({ timeout: 1000 }).catch(() => '')).trim();
           map.notes.push(`Tried to sign up a test account on ${signup.page}, but stayed on the form${said ? ` (the page said: "${said.slice(0, 120)}")` : ''}; logged-in pages were not explored.`);
@@ -399,6 +427,13 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
         else {
           map.signedUp = { email, password };
           map.notes.push(`Signed up a test account (${email}) to look at the pages only members see.`);
+          // Many sites send you to the log-in page after signing up: log in with the new account.
+          if (login && !map.loginAfterSignup && new URL(page.url()).pathname === login.page) {
+            map.loginAfterSignup = true;
+            await fillStep(page, login.fields, w, login.submit);
+            await press(page, login.submit || 'Log in');
+            await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+          }
           const landed = new URL(page.url()).pathname;
           await page.close();
           await visit(true, ctx, landed === '/' ? ['/'] : [landed, '/']);
@@ -408,7 +443,8 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
         map.notes.push(`Could not sign up a test account (${e instanceof Error ? e.message.split('\n')[0] : e}); logged-in pages were not explored.`);
       }
       await ctx.close();
-    } else if (map.loginPage) map.notes.push(`Found a log-in form on ${map.loginPage} but no sign-up form: give the test real accounts (see "accounts" in the file) to test the logged-in pages.`);
+    } else if (signup) map.notes.push(`Did not sign up a test account (detect only), so pages only members see were not explored.`);
+    else if (map.loginPage) map.notes.push(`Found a log-in form on ${map.loginPage} but no sign-up form: give the test real accounts (see "accounts" in the file) to test the logged-in pages.`);
   } finally {
     await browser.close();
   }
@@ -421,9 +457,20 @@ export async function crawlSite(url: string, opts: { maxPages?: number; signUp?:
   // Keep buttons that look like doing something, or that repeat across pages (Enrol, Add to basket...); not tabs like "SMS code".
   const DOES = /\b(add|enrol|enroll|book|buy|order|follow|like|save|join|apply|subscribe|reserve|request|download|start|vote|share|rate|accept|confirm)\b/i;
   map.actions = [...actionMap.values()].filter((a) => a.text.length > 1 && !NEXT_STEP.test(a.text) && (a.sends || DOES.test(a.text))).sort((a, b) => b.pages.length - a.pages.length).slice(0, 6);
-  map.words = [...words].slice(0, 12);
+  // Search words: not empty placeholders or the menu's own labels.
+  map.words = [...words].filter((w) => !/^(none|null|undefined|n\/a|browse( store)?|menu|more|basket|cart)$/i.test(w.trim()) && w !== map.title).slice(0, 12);
   if (!map.pages.length) map.notes.push(`Nothing answered at ${base}. Start the app first, or pass --url.`);
   return map;
+}
+
+/** Does the page open for a visitor who is not logged in (no redirect, no error)? */
+async function opensWithoutLogin(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { redirect: 'manual', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(5000) });
+    return res.status >= 200 && res.status < 300;
+  } catch {
+    return false;
+  }
 }
 
 interface Who {
@@ -548,7 +595,9 @@ export function generateSiteAdapter(m: SiteMap, o: SiteGenerateOptions): string 
   const search = m.forms.find((f) => f.kind === 'search');
   // Not account settings that change the password or remove things: residents would lock themselves out.
   const risky = (f: SiteForm) => [f, ...(f.steps ?? [])].some((x) => x.fields.some(isPassword)) || AVOID.test(f.submit);
-  const others = m.forms.filter((f) => f.kind === 'other' && !risky(f)).slice(0, 6);
+  // Not the language or currency picker in the menu: that is a setting, not something people come to do.
+  const picker = (f: SiteForm) => f.fields.every((x) => x.type === 'select' && /lang|locale|currency/i.test(`${x.name} ${x.label}`));
+  const others = m.forms.filter((f) => f.kind === 'other' && !risky(f) && !picker(f)).slice(0, 6);
   const first = signup ? 'Sign up' : login ? 'Log in' : undefined;
   const after = first ? `\n        after: '${first}',` : '';
   const open = (page: string, needsLogin: boolean) => (needsLogin && login ? `await openLoggedIn(a, ${q(page)});` : `await a.ui.open(${q(page)});`);
@@ -561,8 +610,21 @@ export function generateSiteAdapter(m: SiteMap, o: SiteGenerateOptions): string 
         async run(a) {
           await a.ui.open(${q(signup.page)});
 ${formCode(signup, m.words, '          ', 'the sign-up form').join('\n')}
-          // Still on the sign-up page with the form showing usually means the app said no.
-          a.check('Account created', !(a.ui.path() === ${q(signup.page)} && (await a.ui.sees(${q(lastSubmit(signup) || 'Sign up')}))), 'still on the sign-up form after sending it');
+${
+            login && m.loginAfterSignup && login.page === signup.page
+              ? `          // Sign-up and log-in share a page here: whether the account was made shows when logging in with it.`
+              : `          // Still on the sign-up page with the form showing usually means the app said no.
+          a.check('Account created', !(a.ui.path() === ${q(signup.page)} && (await a.ui.sees(${q(lastSubmit(signup) || 'Sign up')}))), 'still on the sign-up form after sending it');`
+          }${
+            login && m.loginAfterSignup
+              ? `
+          // The site asks new users to log in after signing up.
+          if (a.ui.path() === ${q(login.page)}) {
+${formCode(login, m.words, '            ', 'the log-in form').join('\n')}
+            a.check('Logged in', !(a.ui.path() === ${q(login.page)} && (await a.ui.sees(${q(login.submit || 'Log in')}))), 'still on the log-in form after sending it');
+          }`
+              : ''
+          }
         },
       },`);
 

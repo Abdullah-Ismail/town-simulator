@@ -209,7 +209,9 @@ function pickId(answer: unknown, field: string, rng: { pick<T>(xs: readonly T[])
   if (!list?.length) return undefined;
   const item = rng.pick(list as Record<string, unknown>[]);
   if (item === null || typeof item !== 'object') return item as string | number;
-  return (item[field] ?? item.id ?? item._id ?? item.slug ?? item.uuid) as string | number | undefined;
+  // Google-style APIs name items like "memos/abc123": the id is the last part.
+  const named = typeof item.name === 'string' && item.name.split('/').length === 2 ? item.name.split('/')[1] : undefined;
+  return (item[field] ?? item.id ?? item._id ?? item.slug ?? item.uuid ?? named) as string | number | undefined;
 }
 
 export default function ({ defineAppTest }: TownTesterKit) {

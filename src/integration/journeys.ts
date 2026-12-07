@@ -214,6 +214,8 @@ export interface UserFeelings {
   doubleTaps: number;
   doubleTapsBothAccepted: number;
   waitedTooLong: number;
+  /** Browser tests: opened the menu (☰) on a phone to find something the small screen tucks away. */
+  menuOpens?: number;
   /** Residents who would have used the app but read none of its languages. */
   languageLeftOut: { reads: string; residents: number }[];
 }
@@ -225,6 +227,8 @@ export interface JourneyResult {
   started: number;
   finished: number;
   skipped: number;
+  /** The most common reason a try was skipped. */
+  skipReason?: string;
   stuck: number;
   /** Steps where people got stuck, most common first, with the different reasons (similar messages grouped). */
   stuckAt: { step: string; count: number; topError: string; errors: { error: string; count: number }[] }[];
@@ -249,6 +253,8 @@ interface Tally {
   started: number;
   finished: number;
   skipped: number;
+  /** Why tries were skipped, most common first in the report. */
+  skips: Map<string, number>;
   ms: number;
   stuck: Map<string, Map<string, number>>;
   steps: Map<string, { ok: number; failed: number }>;
@@ -273,7 +279,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   const memory = new Map<number, Record<string, unknown>>();
   const done = new Map<number, Set<string>>(); // resident -> journeys finished at least once
   const queued = new Map<number, Set<string>>(); // once-journeys already started
-  const tallies = new Map<string, Tally>(spec.journeys.map((j) => [j.name, { residents: new Set(), started: 0, finished: 0, skipped: 0, ms: 0, stuck: new Map(), steps: new Map() }]));
+  const tallies = new Map<string, Tally>(spec.journeys.map((j) => [j.name, { residents: new Set(), started: 0, finished: 0, skipped: 0, skips: new Map(), ms: 0, stuck: new Map(), steps: new Map() }]));
   const names = new Set<string>();
   for (const j of spec.journeys) {
     if (names.has(j.name)) throw new Error(`Two journeys are called "${j.name}"; names must be unique.`);
@@ -302,7 +308,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
   const quit = new Set<number>();
   const leftOut = new Map<string, number>();
   const timeline: { at: number; ok: boolean }[] = [];
-  const counters = { retries: 0, retriesThatWorked: 0, doubleTaps: 0, doubleTapsBothAccepted: 0, waitedTooLong: 0 };
+  const counters = { retries: 0, retriesThatWorked: 0, doubleTaps: 0, doubleTapsBothAccepted: 0, waitedTooLong: 0, menuOpens: 0 };
   const styleOf = (ctx: AdapterContext, r: Readonly<Resident>) => {
     let st = styles.get(r.id);
     if (!st) styles.set(r.id, (st = userStyle(r, ctx.world.profile, ctx.world.seed, simple)));
@@ -484,6 +490,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
       } catch (err) {
         if (err instanceof Skipped) {
           t.skipped++;
+          t.skips.set(err.message, (t.skips.get(err.message) ?? 0) + 1);
           return;
         }
         if (ui) {
@@ -562,6 +569,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
         started: t.started,
         finished: t.finished,
         skipped: t.skipped,
+        skipReason: [...t.skips.entries()].sort((a, b) => b[1] - a[1])[0]?.[0],
         stuck: stuckAt.reduce((a, s) => a + s.count, 0),
         stuckAt,
         steps: [...t.steps.entries()].map(([step, s]) => ({ step, ...s })),
@@ -659,6 +667,7 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
     if (f.retries) habits.push(['Tried a step again after a server error or no answer', `${times(f.retries)}; ${f.retriesThatWorked} then worked`]);
     if (f.doubleTaps) habits.push(['Tapped a submit button twice', `${times(f.doubleTaps)}; the app accepted both taps ${times(f.doubleTapsBothAccepted)}`]);
     if (f.waitedTooLong) habits.push(['Gave up waiting for an answer', f.waitedTooLong]);
+    if (f.menuOpens) habits.push(['Opened the menu (☰) on a phone to find something', times(f.menuOpens)]);
     if (habits.length) parts.push(htmlTable(['What users did', 'How often'], habits));
     if (f.languageLeftOut.length)
       parts.push(`<p>Left out by language (wanted the app, but it is not offered in a language they read):</p>${htmlTable(['Reads', 'Residents'], f.languageLeftOut.map((l) => [l.reads, l.residents]))}`);
@@ -792,6 +801,10 @@ export function defineAppTest(spec: AppTestSpec): AppAdapter {
           continue;
         }
         const tried = r.started - r.skipped;
+        if (!tried) {
+          findings.push(`${r.name}: all ${r.skipped} tries were skipped${r.skipReason ? ` ("${r.skipReason}")` : ''}, so it was not really tested.`);
+          continue;
+        }
         const pct = tried ? Math.round((r.finished / tried) * 100) : 100;
         let line = `${r.name}: ${r.finished} of ${tried} tries finished (${pct}%) by ${r.residents} residents.`;
         if (r.stuckAt.length) {
