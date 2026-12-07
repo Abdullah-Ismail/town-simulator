@@ -36,6 +36,10 @@ npx town-tester run --days 2                              # add --headed to watc
 
 On top of the usual report you get phone vs computer success, JavaScript errors, broken links, missing images, and a screenshot of what people saw when they got stuck. Try it on the sample training site: `node examples/sample-site/server.mjs`, then `npm run bridge -- --adapter-file examples/sample-site/town-test/adapter.ts --days 2`. It finds all five planted problems, including a button that is hidden on phones.
 
+### Tried on real apps
+
+Flaskr (the official Flask tutorial blog), the Django Oscar shop and Memos (self-hosted notes): the tests, the reports and what the town found are in [examples/real-apps](examples/real-apps/README.md). Flaskr and Memos scored 100/100; the Oscar sandbox crashed for 28 of 47 sign-ups when several people used it at once.
+
 Browser testing is new in 0.3.0; until that version is on npm, use `npx github:Abdullah-Ismail/town-simulator` in place of `npx town-tester` to get it.
 
 ### What residents wish your app did

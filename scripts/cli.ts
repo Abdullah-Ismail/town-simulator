@@ -65,6 +65,7 @@ const HELP = `town-tester: test any web app with a town of simulated people.
   town-tester run      [town-test/adapter.ts] [--days 3] [--url ...] [--profile generic]
                        [--scenario rush|holiday|exam-week|load-10x|bad-internet] [--seed 42]
                        [--headed]  (browser tests: show the browser window)
+                       [--browser-concurrency 4] (browser tests: tabs at once)
                        [--watch]   (afterwards, open the 2.5D town and play the run back)
                        Runs the town against your app and writes an HTML report with a score.
                        Runs are headless (no window) by default, so they work on servers and CI.
@@ -134,6 +135,8 @@ async function main() {
         start: args.start,
         strictOrder: args['strict-order'] === 'true',
         headed: args.headed === 'true',
+        // Browser tabs at once (documented in AGENTS.md; it used to be ignored here).
+        options: args['browser-concurrency'] ? { 'browser-concurrency': args['browser-concurrency'] } : undefined,
         ideas: args.ideas === 'ai' || args.ideas === 'off' ? args.ideas : undefined,
         ideasModel: args['ideas-model'],
         ideasResidents: args['ideas-residents'] ? Number(args['ideas-residents']) : undefined,

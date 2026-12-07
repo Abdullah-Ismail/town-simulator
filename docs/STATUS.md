@@ -41,6 +41,8 @@ See [CLAUDE.md](../CLAUDE.md) for the vision and how this repo relates to the e-
 
 - **Resident ideas**: ranked wishes from the residents' diaries, free; optional `--ideas ai` with Claude ([resident-ideas.md](resident-ideas.md)). A demo GIF heads the README (`npm run record-demo`).
 
+- **Proven on real apps** (December 2026): Flaskr (browser, written by `init` with no edits, 100/100), Django Oscar's sandbox shop (browser, full checkout; 49/100 because its SQLite database locks up with several shoppers at once, 100/100 one at a time) and Memos (API from its `openapi.yaml`, 100/100). About twenty tester problems found on the way were fixed (two forms on one page, menu links named like buttons, log-in after sign-up, phone menus, YAML OpenAPI, admin-first apps, rate limits). See [examples/real-apps](../examples/real-apps/README.md).
+
 **Upgrade plan**: [ROADMAP.md](ROADMAP.md) lists the planned upgrades, most important first, ticked as each is merged.
 
 ## Test results so far (e-health app, 14-day runs)
