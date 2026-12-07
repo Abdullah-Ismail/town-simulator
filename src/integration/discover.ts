@@ -8,6 +8,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -37,6 +38,8 @@ export interface Endpoint {
   body?: Field[];
   /** Where it was found: 'openapi' or a source file. */
   from: string;
+  /** Needs a query parameter to answer (e.g. ?url=...), so it is not a list to browse. */
+  needsQuery?: boolean;
   /** The body is sent as a form (application/x-www-form-urlencoded), e.g. OAuth2 password login. */
   form?: boolean;
 }
@@ -96,7 +99,21 @@ export const OPENAPI_PATHS = [
   '/api/schema/?format=json', // Django REST (drf-spectacular)
   '/swagger/?format=openapi', // Django REST (drf-yasg)
   '/swagger.json?format=openapi',
+  '/openapi.yaml',
+  '/api/openapi.yaml',
+  '/swagger.yaml',
 ];
+
+/** An OpenAPI document as JSON or YAML text. */
+export function parseOpenApi(text: string): Json | undefined {
+  try {
+    const t = text.trimStart();
+    const doc = (t.startsWith('{') ? JSON.parse(t) : parseYaml(t, { maxAliasCount: 1000 })) as Json;
+    return doc && typeof doc === 'object' && doc.paths && (doc.openapi || doc.swagger) ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type Json = Record<string, unknown>;
 
@@ -141,6 +158,7 @@ export function fromOpenApi(doc: Json, where: string): Discovery {
   }
 
   const globalSecurity = Array.isArray(doc.security) && (doc.security as unknown[]).length > 0;
+  const documented = Array.isArray(doc.security) || !!(doc.components as Json | undefined)?.securitySchemes || !!doc.securityDefinitions || JSON.stringify(doc.paths ?? {}).includes('"security"');
   const endpoints: Endpoint[] = [];
   for (const [path, item] of Object.entries((doc.paths ?? {}) as Json)) {
     const ops = resolve(item);
@@ -161,11 +179,14 @@ export function fromOpenApi(doc: Json, where: string): Discovery {
         if (content && !content['application/json'] && (content['application/x-www-form-urlencoded'] || content['multipart/form-data'])) form = true;
       }
       const security = op.security as unknown[] | undefined;
+      const needsQuery = [...((ops.parameters as Json[] | undefined) ?? []), ...((op.parameters as Json[] | undefined) ?? [])].map((x) => resolve(x)).some((x) => x.in === 'query' && x.required === true);
       endpoints.push({
+        needsQuery: needsQuery || undefined,
         method: m,
         path: path.replace(/:(\w+)/g, '{$1}'),
         summary: (op.summary ?? op.operationId) as string | undefined,
-        secured: security ? security.length > 0 && !security.every((x) => Object.keys(x as Json).length === 0) : globalSecurity,
+        // No security anywhere in the document says nothing either way (many generators leave it out): undefined, not "open to all".
+        secured: security ? security.length > 0 && !security.every((x) => Object.keys(x as Json).length === 0) : documented ? globalSecurity : undefined,
         body,
         from: 'openapi',
         form: form || undefined,
@@ -197,9 +218,9 @@ export async function probeOpenApi(baseUrl: string, fetchFn: typeof fetch = fetc
     try {
       const res = await fetchFn(base + p, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
       if (!res.ok) continue;
-      const text = await res.text();
-      const doc = JSON.parse(text) as Json;
-      if (doc && typeof doc === 'object' && doc.paths && (doc.openapi || doc.swagger)) return { doc, url: base + p };
+      if (/text\/html/i.test(res.headers.get('content-type') ?? '')) continue; // an app page (single-page apps answer every address)
+      const doc = parseOpenApi(await res.text());
+      if (doc) return { doc, url: base + p };
     } catch {
       // not there, or not JSON
     }
@@ -237,13 +258,15 @@ function* walk(dir: string, depth = 0): Generator<string> {
 /** An OpenAPI file kept in the app's folder (openapi.json, swagger.json...). */
 export function findOpenApiFile(dir: string): { doc: Json; file: string } | undefined {
   for (const f of walk(dir)) {
-    if (!/(openapi|swagger)[^/\\]*\.json$/i.test(f)) continue;
+    if (!/(openapi|swagger)[^/\\]*\.(json|ya?ml)$/i.test(f)) continue;
+    let text = '';
     try {
-      const doc = JSON.parse(readFileSync(f, 'utf8')) as Json;
-      if (doc.paths && (doc.openapi || doc.swagger)) return { doc, file: f };
+      text = readFileSync(f, 'utf8');
     } catch {
-      // not valid JSON
+      continue;
     }
+    const doc = parseOpenApi(text);
+    if (doc) return { doc, file: f };
   }
   return undefined;
 }
@@ -272,6 +295,8 @@ export function fromSource(dir: string): Discovery {
     const ext = extname(f);
     if (!CODE.has(ext)) continue;
     const rel = relative(dir, f).split(sep).join('/');
+    // Test files mock routes and patch functions (@mock.patch), they are not the app.
+    if (/(^|\/)(tests?|__tests__|spec|e2e|cypress|playwright)\/|(^|\/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[jt]sx?)$/.test(rel)) continue;
     for (const m of (readFileSafe(f) ?? '').matchAll(/(?:\.use\(|prefix\s*[=:]\s*|API_V\d_STR[^=\n]*=\s*)['"`](\/[\w\-/]+)['"`]/g)) prefixes.add(m[1].replace(/\/$/, ''));
     let text: string;
     try {
@@ -301,7 +326,7 @@ export function fromSource(dir: string): Discovery {
     if (ext === '.py') {
       // FastAPI / Flask-style decorators.
       const prefix = text.match(/APIRouter\([^)]*prefix\s*=\s*['"]([^'"]*)['"]/)?.[1] ?? '';
-      for (const m of text.matchAll(/@\w+\.(get|post|put|patch|delete)\(\s*['"]([^'"]*)['"]/g)) {
+      for (const m of text.matchAll(/@(?!mock\b|patch\b)\w+\.(get|post|put|patch|delete)\(\s*['"](\/[^'"]*|)['"]/g)) {
         frameworks.add('FastAPI');
         // Does this handler take a form (OAuth2 password login)?
         const next = text.slice(m.index ?? 0, (m.index ?? 0) + 600);
@@ -427,7 +452,7 @@ export async function discover(opts: { url?: string; dir?: string; fetchFn?: typ
 
 export const isPasswordField = (n: string) => /pass(word)?$|^pwd$|passwd/i.test(n) && !/^(has|is)_?/i.test(n);
 const hasPassword = (fs?: Field[]): boolean => !!fs?.some((f) => (!f.readOnly && isPasswordField(f.name)) || hasPassword(f.fields));
-const params = (p: string) => [...p.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+const params = (p: string) => [...p.matchAll(/\{([^}/]+)\}/g)].map((m) => m[1]);
 const isAuthPath = (p: string) => /(log-?in|sign-?in|sign-?up|register|session|token|auth|logout|password|verify|otp|refresh)/i.test(p);
 
 /** Sort endpoints into what a first test can do with them. */
@@ -458,8 +483,9 @@ export function plan(d: Discovery): Plan {
       continue;
     }
     const ps = params(e.path);
-    if (!ps.length) out.browse.push(e);
-    else if (ps.length === 1 && /\/\{\w+\}$/.test(e.path)) {
+    if (!ps.length && !e.needsQuery) out.browse.push(e);
+    else if (!ps.length) out.skipped.push(e);
+    else if (ps.length === 1 && /\/\{[^}/]+\}$/.test(e.path)) {
       const parent = e.path.slice(0, e.path.lastIndexOf('/{'));
       const list = gets.find((g) => g.path.replace(/\/$/, '') === parent);
       if (list) out.open.push({ detail: e, list, param: ps[0] });

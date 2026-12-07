@@ -6,7 +6,7 @@
  * This writes a little test data (one account, a few items) to the app, so
  * only point it at a development or test copy.
  */
-import type { Endpoint, Plan } from './discover';
+import type { Endpoint, Field, Plan } from './discover';
 
 /** A body shape: code for the generated file, plus how to build it for the probe. */
 export interface Shape {
@@ -63,6 +63,8 @@ const createShapes = (resource: string): Shape[] => [
 export interface ProbeResult {
   signup?: Shape;
   login?: Shape & { byUsername?: boolean; form?: boolean };
+  /** The login body from the API document worked as it is. */
+  loginFromDoc?: boolean;
   /** Login gave a token (sent as a header) rather than cookies. */
   token?: boolean;
   /** Create body that worked, by POST path. */
@@ -71,6 +73,26 @@ export interface ProbeResult {
   forbidden: string[];
   /** What happened, for the user. */
   notes: string[];
+}
+
+/** The documented login body filled with the probe account: the name or email goes in the user field, the password in the password field. */
+function docLogin(fields: Field[], id: string, password: string): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  let hasPassword = false;
+  for (const f of fields) {
+    if (f.readOnly) continue;
+    if (f.fields?.length) {
+      const inner = docLogin(f.fields, id, password);
+      if (inner) {
+        out[f.name] = inner;
+        hasPassword = true;
+      }
+    } else if (/pass/i.test(f.name)) {
+      out[f.name] = password;
+      hasPassword = true;
+    } else if (/user|e-?mail|login|identifier|^name$/i.test(f.name)) out[f.name] = id;
+  }
+  return hasPassword ? out : undefined;
 }
 
 const TOKEN_KEYS = ['token', 'accessToken', 'access_token', 'jwt'];
@@ -122,12 +144,17 @@ export async function probeApp(url: string, base: string, p: Plan, fetchFn: type
       }
       if (r.ok) {
         out.signup = s;
-        const t = findToken(r.data);
+        // In some apps the very first account becomes the admin. Check with a second, ordinary one.
+        const tag2 = Math.random().toString(36).slice(2, 8);
+        const v2: Vars = { ...v, email: `town.probe.${tag2}@example.com`, username: `townprobe${tag2}`, title: `Town test ${tag2}` };
+        const r2 = await send(p.signup, s.make(v2));
+        if (r2.ok) Object.assign(v, v2);
+        const t = findToken((r2.ok ? r2 : r).data);
         if (t) auth = { authorization: `Bearer ${t}` };
         break;
       }
     }
-    out.notes.push(out.signup ? `Signing up works with ${out.signup.code.replace(/a\./g, '').replace(/username\(a\)/, 'username')} (checked with one test account, ${v.email}).` : 'None of the usual sign-up bodies worked; the sign-up step is a guess.');
+    out.notes.push(out.signup ? `Signing up works with ${out.signup.code.replace(/a\./g, '').replace(/username\(a\)/, 'username')} (checked with test accounts such as ${v.email}).` : 'None of the usual sign-up bodies worked; the sign-up step is a guess.');
   }
   if (p.login && (out.signup || !p.signup) && basicLogin) {
     // HTTP Basic login: name and password in a header, no body.
@@ -139,7 +166,20 @@ export async function probeApp(url: string, base: string, p: Plan, fetchFn: type
       out.notes.push(`Logging in works with HTTP Basic auth and the app answers with ${t ? 'a token' : 'a session cookie'}.`);
     } else out.notes.push(`Could not log in with HTTP Basic auth (HTTP ${r.status}).`);
   } else if (p.login && (out.signup || !p.signup)) {
-    for (const s of LOGIN_SHAPES) {
+    // The body the API document describes comes first (e.g. { passwordCredentials: { username, password } }).
+    const doc = p.login.body?.length && !p.login.form ? [v.email, v.username].map((id) => docLogin(p.login!.body!, id, v.password)).filter((b) => b && Object.keys(b).length) : [];
+    for (const body of doc) {
+      const r = await send(p.login, body);
+      const t = r.ok ? findToken(r.data) : undefined;
+      if (r.ok && (t || r.cookies.length)) {
+        out.token = !!t;
+        out.loginFromDoc = true;
+        auth = t ? { authorization: `Bearer ${t}` } : { cookie: r.cookies.join('; ') };
+        break;
+      }
+    }
+    if (out.loginFromDoc) out.notes.push(`Logging in works with the body the API document describes, and the app answers with ${out.token ? 'a token' : 'a session cookie'}.`);
+    else for (const s of LOGIN_SHAPES) {
       const r = await send(p.login, s.make(v));
       const t = r.ok ? findToken(r.data) : undefined;
       if (r.ok && (t || r.cookies.length)) {
@@ -149,7 +189,7 @@ export async function probeApp(url: string, base: string, p: Plan, fetchFn: type
         break;
       }
     }
-    out.notes.push(out.login ? `Logging in works with ${out.login.code} and the app answers with ${out.token ? 'a token' : 'a session cookie'}.` : 'Could not log in with the usual bodies; the login step is a guess.');
+    if (!out.loginFromDoc) out.notes.push(out.login ? `Logging in works with ${out.login.code} and the app answers with ${out.token ? 'a token' : 'a session cookie'}.` : 'Could not log in with the usual bodies; the login step is a guess.');
   }
   // Which lists can a normal user open? Leave out the ones for admins.
   if (auth) {

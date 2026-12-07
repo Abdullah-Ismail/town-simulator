@@ -35,10 +35,13 @@ export async function detect(opts: { url?: string; app?: string; browser?: boole
   const result: DetectResult = { discovery, plan: p, summary: summarize(discovery, p) };
   const url = (opts.url ?? 'http://localhost:3000').replace(/\/$/, '');
   // No API to read (or asked for): look at the web pages instead.
-  if (opts.browser === true || (opts.browser !== false && discovery.source === 'none' && (await isWebsite(url)))) {
+  // Routes read from the code that answer with web pages (Flask, Django, Rails, Express with templates) are a website, not an API.
+  const htmlRoutes = opts.browser !== false && discovery.source === 'source' && (await routesServeHtml(url, discovery));
+  if (opts.browser === true || htmlRoutes || (opts.browser !== false && discovery.source === 'none' && (await isWebsite(url)))) {
     try {
       result.site = await crawlSite(url, { signUp: opts.signUp });
       result.summary = summarizeSite(result.site, opts.browser === true);
+      if (htmlRoutes && opts.browser !== true) result.summary[0] = `The routes in the code (${discovery.endpoints.length}) answer with web pages, not data, so the test will use the site in a real browser. Looked around: ${result.site.pages.length} pages and ${result.site.forms.length} forms.`;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (opts.browser === true) throw e;
@@ -46,6 +49,25 @@ export async function detect(opts: { url?: string; app?: string; browser?: boole
     }
   }
   return result;
+}
+
+/** Do the app's plain GET routes answer with web pages rather than data? */
+export async function routesServeHtml(url: string, d: Discovery): Promise<boolean> {
+  const gets = d.endpoints.filter((e) => e.method === 'GET' && !e.path.includes('{')).slice(0, 6);
+  let html = 0;
+  let data = 0;
+  for (const e of gets) {
+    try {
+      const res = await fetch(url + d.basePath + e.path, { signal: AbortSignal.timeout(5000), redirect: 'follow' });
+      if (res.status === 404 || res.status >= 500) continue;
+      const type = res.headers.get('content-type') ?? '';
+      if (/text\/html/i.test(type)) html++;
+      else if (/json|xml|text\/plain/i.test(type)) data++;
+    } catch {
+      // not answering: no vote
+    }
+  }
+  return html > 0 && html > data;
 }
 
 /** Does the address answer with a web page? */
@@ -129,7 +151,7 @@ export async function init(opts: { url?: string; app?: string; name?: string; ou
   }
   // Monorepo package names (@scope/source) say little; the folder name is clearer.
   if (name?.includes('/')) name = undefined;
-  name = name ?? d.discovery.title ?? d.site?.title ?? basename(app);
+  name = name || d.discovery.title || d.site?.title || basename(app);
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app';
   const file = resolve(app, opts.out ?? DEFAULT_TEST);
   const shown = relative(process.cwd(), file).replace(/\\/g, '/') || file;
@@ -150,8 +172,7 @@ export async function init(opts: { url?: string; app?: string; name?: string; ou
     d.plan.skipped.push(...d.plan.browse.filter((e) => forbidden.has(e.path)));
     d.plan.browse = d.plan.browse.filter((e) => !forbidden.has(e.path));
     d.plan.open = d.plan.open.filter((o) => !forbidden.has(o.list.path));
-    // A documented API already gives the bodies; keep the probe's notes on what it checked.
-    if (d.discovery.source === 'openapi') probe = { ...probe, signup: undefined, login: undefined, create: {} };
+    // Bodies the probe saw work on the running app beat the document's (which can list fields the server fills in itself).
     d.discovery.notes.push(...probe.notes);
     d.summary = summarize(d.discovery, d.plan);
   }
@@ -267,8 +288,16 @@ export function explainReport(r: RunReport): string[] {
   if (failing.length && failing.length === routes.length && failing.every((x) => status(x) === 404))
     out.push('Every request got "not found" (404). The paths probably need a prefix such as /api, or --url points at the wrong app.');
   else if (failing.filter((x) => status(x) === 404).length) out.push(`These paths are not found (404): ${failing.filter((x) => status(x) === 404).map((x) => x.route).slice(0, 5).join(', ')}. Fix the path in the test file, or remove the step.`);
-  if (failing.filter((x) => status(x) === 401 || status(x) === 403).length >= Math.max(1, failing.length / 2))
+  // 403 while other logged-in requests work: those routes are for admins, the login is fine.
+  const refused = failing.filter((x) => status(x) === 403);
+  const loginWorks = routes.some((x) => x.calls > x.errors) && !failing.some((x) => status(x) === 401);
+  if (refused.length && loginWorks)
+    out.push(`These routes refuse ordinary users (403): ${refused.map((x) => x.route).slice(0, 5).join(', ')}. They are probably for admins: remove them from the test, or give it an admin account for those steps.`);
+  else if (failing.filter((x) => status(x) === 401 || status(x) === 403).length >= Math.max(1, failing.length / 2))
     out.push('Logged-in requests are refused (401/403). Check the login step: loginPath, loginBody and whether the app uses a cookie or a token (http.auth "cookie" or "bearer", http.authPrefix).');
+  const limited = routes.filter((x) => x.errors && status(x) === 429).reduce((n, x) => n + x.errors, 0);
+  if (limited)
+    out.push(`The app turned away ${limited} request${limited === 1 ? '' : 's'} as "too many requests" (429). Every resident comes from the same computer, so a rate limit sees the whole town as one very busy user. Turn the limit off or raise it for the test copy of the app (often a setting or a flag), or test with fewer residents at once; real users from many addresses would not all hit it.`);
   if (failing.some((x) => status(x) === 400 || status(x) === 422)) out.push('Some requests were rejected as invalid (400/422). Their request bodies are probably guesses: open the test file and match them to what the app expects.');
   const loginFail = r.adapter.tasks?.find((t) => /log ?in|sign ?up/i.test(t.name) && t.tried && t.finished === 0);
   if (loginFail) {
